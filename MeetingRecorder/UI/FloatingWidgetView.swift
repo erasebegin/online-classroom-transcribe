@@ -11,6 +11,7 @@ struct FloatingWidgetView: View {
             if controller.isRecording {
                 Text(Self.timeString(controller.elapsed))
                     .font(.system(.body, design: .monospaced).weight(.medium))
+                levelMeter
                 Button(action: { controller.stop() }) {
                     Image(systemName: "stop.fill")
                         .foregroundColor(.white)
@@ -52,6 +53,21 @@ struct FloatingWidgetView: View {
         case .recording: return "Recording…"
         case .idle: return "Click to record"
         }
+    }
+
+    private var levelMeter: some View {
+        let scaled = min(max(controller.micLevel * 4, 0), 1)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.25))
+                Capsule()
+                    .fill(scaled > 0.85 ? Color.red : Color.green)
+                    .frame(width: geo.size.width * CGFloat(scaled))
+            }
+        }
+        .frame(width: 44, height: 6)
+        .help("Microphone level")
     }
 
     private var indicator: some View {

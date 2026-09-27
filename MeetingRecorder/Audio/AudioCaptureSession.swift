@@ -18,6 +18,10 @@ final class AudioCaptureSession {
         Date().timeIntervalSince(startDate)
     }
 
+    var micLevel: Float {
+        mic.level
+    }
+
     func start() throws {
         if let uid = settings.micDeviceUID {
             AudioDeviceManager.setDefaultInput(uid: uid)

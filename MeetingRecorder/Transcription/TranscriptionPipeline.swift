@@ -1,6 +1,9 @@
 import Foundation
+import os
 
 final class TranscriptionPipeline {
+    private let log = Logger(subsystem: "com.meetingrecorder.app", category: "pipeline")
+
     func run(
         micURL: URL,
         systemURL: URL?,
@@ -15,10 +18,12 @@ final class TranscriptionPipeline {
         let useStereo = systemURL != nil
         let mode: DiarizationMode = useStereo ? .stereo : .tinydiarize
         let modelPath = useStereo ? whisperModel.modelPath.path : WhisperModelChoice.tinydiarize.modelPath.path
+        log.info("pipeline start: useStereo=\(useStereo, privacy: .public) model=\((modelPath as NSString).lastPathComponent, privacy: .public)")
 
         // 1. Normalize mic to 16 kHz mono
         let micMono = workDir.appendingPathComponent("mic_mono.wav")
         try normalizeToMono16k(input: micURL, output: micMono)
+        log.info("pipeline: mic normalized")
 
         // 2. Prepare whisper input
         let whisperInput: URL
@@ -41,6 +46,7 @@ final class TranscriptionPipeline {
             language: "en",
             workDir: workDir
         )
+        log.info("pipeline: whisper segments=\(segments.count, privacy: .public)")
         guard !segments.isEmpty else {
             throw NSError(domain: "MeetingRecorder", code: 4, userInfo: [NSLocalizedDescriptionKey: "No transcription produced."])
         }

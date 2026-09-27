@@ -14,6 +14,7 @@ final class RecordingController: ObservableObject {
 
     @Published var state: State = .idle
     @Published var elapsed: TimeInterval = 0
+    @Published var micLevel: Float = 0
     @Published var statusMessage: String = "Ready"
 
     let settings = SettingsStore()
@@ -103,7 +104,7 @@ final class RecordingController: ObservableObject {
     // MARK: - Completion
 
     private func finish(error: Error) {
-        log.error("Transcription failed: \(error.localizedDescription)")
+        log.error("Transcription failed: \(error.localizedDescription, privacy: .public)")
         state = .idle
         statusMessage = "Error: \(error.localizedDescription)"
         notify(title: "Transcription failed", message: error.localizedDescription)
@@ -126,9 +127,10 @@ final class RecordingController: ObservableObject {
     // MARK: - Timer
 
     private func startTimer() {
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self, let session = self.session else { return }
             self.elapsed = session.elapsed
+            self.micLevel = session.micLevel
         }
     }
 }
