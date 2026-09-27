@@ -1,0 +1,67 @@
+import SwiftUI
+
+struct FloatingWidgetView: View {
+    @ObservedObject var controller: RecordingController
+    var onSettings: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            indicator
+            if controller.isRecording {
+                Text(Self.timeString(controller.elapsed))
+                    .font(.system(.body, design: .monospaced).weight(.medium))
+                Button(action: { controller.stop() }) {
+                    Image(systemName: "stop.fill")
+                        .foregroundColor(.white)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Color.red))
+                }
+                .buttonStyle(.plain)
+                .help("Stop recording")
+            } else {
+                Text(statusText)
+                    .font(.system(.body).weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 48)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.3))
+                )
+        )
+        .contextMenu {
+            Button("Settings…") { onSettings() }
+            Button("Quit Meeting Recorder") { NSApp.terminate(nil) }
+        }
+    }
+
+    private var statusText: String {
+        switch controller.state {
+        case .starting: return "Starting…"
+        case .processing: return "Transcribing…"
+        default: return "Idle"
+        }
+    }
+
+    private var indicator: some View {
+        TimelineView(.animation(minimumInterval: 0.5)) { timeline in
+            let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.0)
+            Circle()
+                .fill(controller.isRecording ? Color.red : Color.gray.opacity(0.6))
+                .frame(width: 12, height: 12)
+                .opacity(controller.isRecording ? 0.5 + 0.5 * phase : 1.0)
+        }
+    }
+
+    private static func timeString(_ interval: TimeInterval) -> String {
+        let total = Int(interval)
+        let minutes = total / 60
+        let seconds = total % 60
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+}

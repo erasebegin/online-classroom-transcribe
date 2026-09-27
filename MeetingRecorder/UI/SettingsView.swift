@@ -1,0 +1,92 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @ObservedObject var settings: SettingsStore
+    @State private var devices: [AudioDevice] = []
+    @State private var outputDir = ""
+
+    var body: some View {
+        Form {
+            Section("Audio") {
+                Picker("Microphone", selection: $settings.micDeviceUID) {
+                    Text("System Default").tag(String?.none)
+                    ForEach(devices) { device in
+                        Text(device.name).tag(String?.some(device.uid))
+                    }
+                }
+
+                Toggle("Capture system audio", isOn: $settings.captureSystemAudio)
+                    .help("Capture remote participants' audio (online classes).")
+
+                if settings.captureSystemAudio {
+                    Picker("Diarization", selection: $settings.diarizationMode) {
+                        Text("Stereo split (system vs mic)").tag(DiarizationMode.stereo)
+                    }
+                } else {
+                    Picker("Diarization", selection: $settings.diarizationMode) {
+                        Text("Tinydiarize (single mic)").tag(DiarizationMode.tinydiarize)
+                    }
+                }
+            }
+
+            Section("Transcription") {
+                if settings.captureSystemAudio {
+                    Picker("Whisper model", selection: $settings.whisperModel) {
+                        ForEach([WhisperModelChoice.small, .medium, .largeV3Turbo]) { model in
+                            Text(model.displayName).tag(model)
+                        }
+                    }
+                } else {
+                    Text("Model: Small (tinydiarize)").foregroundStyle(.secondary)
+                }
+
+                Toggle("Include timestamps", isOn: $settings.includeTimestamps)
+                Toggle("Generate summary (Ollama/gemma)", isOn: $settings.generateSummary)
+            }
+
+            Section("Speaker labels") {
+                TextField("Speaker 1 (mic / teacher)", text: labelBinding(0))
+                TextField("Speaker 2 (system / student)", text: labelBinding(1))
+            }
+
+            Section("Output") {
+                TextField("Output directory", text: $outputDir)
+                Button("Choose…") {
+                    chooseOutputDirectory()
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
+        .onAppear {
+            devices = AudioDeviceManager.inputDevices()
+            outputDir = settings.outputDirectory
+        }
+        .onChange(of: outputDir) { newValue in
+            settings.outputDirectory = newValue
+        }
+    }
+
+    private func labelBinding(_ index: Int) -> Binding<String> {
+        Binding(
+            get: { settings.speakerLabels.indices.contains(index) ? settings.speakerLabels[index] : "" },
+            set: { newValue in
+                var labels = settings.speakerLabels
+                while labels.count <= index { labels.append("Speaker \(labels.count + 1)") }
+                labels[index] = newValue
+                settings.speakerLabels = labels
+            }
+        )
+    }
+
+    private func chooseOutputDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK, let url = panel.url {
+            outputDir = url.path
+        }
+    }
+}

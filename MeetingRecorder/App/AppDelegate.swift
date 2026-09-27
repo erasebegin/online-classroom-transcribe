@@ -1,0 +1,161 @@
+import AppKit
+import SwiftUI
+import Combine
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem!
+    private var toggleMenuItem: NSMenuItem?
+    private var controller: RecordingController!
+    private var floatingPanel: NSPanel?
+    private var settingsWindow: NSWindow?
+    private var cancellables = Set<AnyCancellable>()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        controller = RecordingController()
+        setupStatusItem()
+        setupFloatingPanel()
+
+        controller.$state
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusItem() }
+            .store(in: &cancellables)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if controller.isRecording {
+            controller.stop()
+        }
+    }
+
+    // MARK: - Status item
+
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = Self.icon(isRecording: false)
+        statusItem.button?.image?.isTemplate = true
+
+        let menu = NSMenu()
+        let toggle = NSMenuItem(title: "Start Recording", action: #selector(toggleRecording), keyEquivalent: "")
+        toggle.target = self
+        menu.addItem(toggle)
+        toggleMenuItem = toggle
+
+        menu.addItem(NSMenuItem.separator())
+
+        let widget = NSMenuItem(title: "Show/Hide Widget", action: #selector(toggleWidget), keyEquivalent: "")
+        widget.target = self
+        menu.addItem(widget)
+
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+
+        menu.addItem(NSMenuItem.separator())
+
+        let quit = NSMenuItem(title: "Quit Meeting Recorder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(quit)
+
+        statusItem.menu = menu
+    }
+
+    private func updateStatusItem() {
+        let recording = controller.state == .recording
+        statusItem.button?.image = Self.icon(isRecording: recording)
+        statusItem.button?.image?.isTemplate = true
+        statusItem.button?.contentTintColor = recording ? .systemRed : .labelColor
+        toggleMenuItem?.title = recording ? "Stop Recording" : "Start Recording"
+    }
+
+    private static func icon(isRecording: Bool) -> NSImage? {
+        let name = isRecording ? "record.circle.fill" : "record.circle"
+        return NSImage(systemSymbolName: name, accessibilityDescription: "Meeting Recorder")
+    }
+
+    // MARK: - Floating widget
+
+    private func setupFloatingPanel() {
+        let view = FloatingWidgetView(controller: controller) { [weak self] in
+            self?.openSettings()
+        }
+        let hosting = NSHostingView(rootView: view)
+        let size = NSSize(width: 190, height: 48)
+        hosting.frame = NSRect(origin: .zero, size: size)
+
+        let panel = NSPanel(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isMovableByWindowBackground = true
+        panel.hidesOnDeactivate = false
+        panel.contentView = hosting
+
+        if let screen = NSScreen.main {
+            let visible = screen.visibleFrame
+            let x = visible.maxX - size.width - 24
+            let y = visible.maxY - size.height - 24
+            panel.setFrameOrigin(NSPoint(x: x, y: y))
+        }
+        panel.orderFrontRegardless()
+        floatingPanel = panel
+    }
+
+    // MARK: - Settings window
+
+    @objc func openSettings() {
+        if settingsWindow == nil {
+            let view = SettingsView(settings: controller.settings)
+            let hosting = NSHostingController(rootView: view)
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "Meeting Recorder Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: - Actions
+
+    @objc func toggleRecording() {
+        if controller.isRecording {
+            controller.stop()
+        } else {
+            startRecording()
+        }
+    }
+
+    private func startRecording() {
+        Permissions.requestMicrophone { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard granted else {
+                    self.controller.fail(message: "Microphone access denied. Enable it in System Settings → Privacy & Security → Microphone.")
+                    return
+                }
+                self.controller.start()
+            }
+        }
+    }
+
+    @objc func toggleWidget() {
+        guard let panel = floatingPanel else { return }
+        if panel.isVisible {
+            panel.orderOut(nil)
+        } else {
+            panel.orderFrontRegardless()
+        }
+    }
+}
