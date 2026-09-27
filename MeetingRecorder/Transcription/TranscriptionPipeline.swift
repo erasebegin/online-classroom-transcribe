@@ -12,14 +12,20 @@ final class TranscriptionPipeline {
         outputDirectory: String,
         workDir: URL
     ) throws -> String {
-        // 1. Prepare whisper input (16 kHz WAV)
+        // 1. Normalize mic to 16 kHz mono
+        let micMono = workDir.appendingPathComponent("mic_mono.wav")
+        try normalizeToMono16k(input: micURL, output: micMono)
+
+        // 2. Prepare whisper input
         let whisperInput: URL
         if mode == .stereo, let systemURL {
+            let systemMono = workDir.appendingPathComponent("system_mono.wav")
+            try normalizeToMono16k(input: systemURL, output: systemMono)
             let stereo = workDir.appendingPathComponent("stereo.wav")
-            try mixToStereo(system: systemURL, mic: micURL, to: stereo)
+            try merge(left: systemMono, right: micMono, to: stereo)
             whisperInput = stereo
         } else {
-            whisperInput = micURL
+            whisperInput = micMono
         }
 
         // 2. Transcribe
@@ -53,19 +59,19 @@ final class TranscriptionPipeline {
         return try write(markdown: markdown, toDirectory: outputDirectory)
     }
 
-    private func mixToStereo(system: URL, mic: URL, to output: URL) throws {
-        let systemMono = output.deletingLastPathComponent().appendingPathComponent("system_mono.wav")
-        // 1. system audio -> 16 kHz mono (downmix + resample)
+    private func normalizeToMono16k(input: URL, output: URL) throws {
         try ProcessRunner.run(ToolPaths.ffmpeg, [
-            "-y", "-i", system.path,
+            "-y", "-i", input.path,
             "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
-            systemMono.path
+            output.path
         ])
-        // 2. merge: system = left channel, mic = right channel
+    }
+
+    private func merge(left: URL, right: URL, to output: URL) throws {
         try ProcessRunner.run(ToolPaths.ffmpeg, [
             "-y",
-            "-i", systemMono.path,
-            "-i", mic.path,
+            "-i", left.path,
+            "-i", right.path,
             "-filter_complex", "[0:a][1:a]amerge=inputs=2[a]",
             "-map", "[a]",
             "-ar", "16000", "-ac", "2", "-c:a", "pcm_s16le",

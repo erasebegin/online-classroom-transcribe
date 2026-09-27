@@ -22,7 +22,7 @@ final class AudioCaptureSession {
         if let uid = settings.micDeviceUID {
             AudioDeviceManager.setDefaultInput(uid: uid)
         }
-        try mic.start(to: workDir.appendingPathComponent("mic.wav"))
+        try mic.start(to: workDir.appendingPathComponent("mic.caf"))
         if settings.captureSystemAudio {
             let recorder = SystemAudioRecorder()
             system = recorder
@@ -31,7 +31,7 @@ final class AudioCaptureSession {
     }
 
     func stop(completion: @escaping (Result<(micURL: URL, systemURL: URL?), Error>) -> Void) {
-        let micURL = workDir.appendingPathComponent("mic.wav")
+        let micURL = workDir.appendingPathComponent("mic.caf")
         let systemURL = settings.captureSystemAudio ? workDir.appendingPathComponent("system.caf") : nil
 
         mic.stop()
