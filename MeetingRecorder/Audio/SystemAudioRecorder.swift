@@ -49,13 +49,6 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         self.stream = stream
 
-        let writer = try AVAssetWriter(outputURL: url, fileType: .caf)
-        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil)
-        input.expectsMediaDataInRealTime = true
-        writer.add(input)
-        self.writer = writer
-        self.writerInput = input
-
         try await stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
         try await stream.startCapture()
     }
@@ -63,14 +56,33 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     // MARK: - SCStreamOutput
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .audio, !stopped, let writer, let input = writerInput else { return }
-        if writer.status == .unknown {
-            writer.startWriting()
-            writer.startSession(atSourceTime: sampleBuffer.presentationTimeStamp)
+        guard type == .audio, !stopped, let outputURL else { return }
+
+        // Defer writer creation until the first audio sample so we can provide
+        // the source format hint (required for passthrough to .caf).
+        if writer == nil {
+            guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer) else { return }
+            do {
+                let writer = try AVAssetWriter(outputURL: outputURL, fileType: .caf)
+                let input = AVAssetWriterInput(
+                    mediaType: .audio,
+                    outputSettings: nil,
+                    sourceFormatHint: formatDesc
+                )
+                input.expectsMediaDataInRealTime = true
+                try writer.add(input)
+                writer.startWriting()
+                writer.startSession(atSourceTime: sampleBuffer.presentationTimeStamp)
+                self.writer = writer
+                self.writerInput = input
+            } catch {
+                self.startError = error
+                return
+            }
         }
-        if writer.status == .writing, input.isReadyForMoreMediaData {
-            input.append(sampleBuffer)
-        }
+
+        guard let input = writerInput, input.isReadyForMoreMediaData else { return }
+        input.append(sampleBuffer)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
