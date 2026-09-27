@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FloatingWidgetView: View {
     @ObservedObject var controller: RecordingController
+    var onStart: () -> Void
     var onSettings: () -> Void
 
     var body: some View {
@@ -34,6 +35,10 @@ struct FloatingWidgetView: View {
                         .strokeBorder(Color.white.opacity(0.3))
                 )
         )
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onTapGesture {
+            if !controller.isRecording { onStart() }
+        }
         .contextMenu {
             Button("Settings…") { onSettings() }
             Button("Quit Meeting Recorder") { NSApp.terminate(nil) }
@@ -44,7 +49,8 @@ struct FloatingWidgetView: View {
         switch controller.state {
         case .starting: return "Starting…"
         case .processing: return "Transcribing…"
-        default: return "Idle"
+        case .recording: return "Recording…"
+        case .idle: return "Click to record"
         }
     }
 

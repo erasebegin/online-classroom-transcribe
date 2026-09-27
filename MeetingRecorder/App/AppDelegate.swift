@@ -4,6 +4,7 @@ import Combine
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
+    private var statusMenu: NSMenu!
     private var toggleMenuItem: NSMenuItem?
     private var controller: RecordingController!
     private var floatingPanel: NSPanel?
@@ -35,10 +36,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = Self.icon(isRecording: false)
-        statusItem.button?.image?.isTemplate = true
+        if let button = statusItem.button {
+            button.image = Self.icon(isRecording: false)
+            button.image?.isTemplate = true
+            button.target = self
+            button.action = #selector(statusItemClicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        statusMenu = buildStatusMenu()
+    }
 
+    private func buildStatusMenu() -> NSMenu {
         let menu = NSMenu()
+
         let toggle = NSMenuItem(title: "Start Recording", action: #selector(toggleRecording), keyEquivalent: "")
         toggle.target = self
         menu.addItem(toggle)
@@ -59,7 +69,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let quit = NSMenuItem(title: "Quit Meeting Recorder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
 
-        statusItem.menu = menu
+        return menu
+    }
+
+    @objc private func statusItemClicked() {
+        guard let event = NSApp.currentEvent else {
+            toggleRecording()
+            return
+        }
+        if event.type == .rightMouseUp {
+            statusItem.popUpMenu(statusMenu)
+        } else {
+            toggleRecording()
+        }
     }
 
     private func updateStatusItem() {
@@ -78,9 +100,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Floating widget
 
     private func setupFloatingPanel() {
-        let view = FloatingWidgetView(controller: controller) { [weak self] in
-            self?.openSettings()
-        }
+        let view = FloatingWidgetView(
+            controller: controller,
+            onStart: { [weak self] in self?.startRecording() },
+            onSettings: { [weak self] in self?.openSettings() }
+        )
         let hosting = NSHostingView(rootView: view)
         let size = NSSize(width: 190, height: 48)
         hosting.frame = NSRect(origin: .zero, size: size)
