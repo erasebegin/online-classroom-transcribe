@@ -169,6 +169,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.controller.fail(message: "Microphone access denied. Enable it in System Settings → Privacy & Security → Microphone.")
                     return
                 }
+                if self.controller.settings.captureSystemAudio && !Permissions.screenCaptureAccess() {
+                    Permissions.requestScreenCaptureAccess()
+                    self.controller.fail(message: "Screen & System Audio Recording permission needed. Allow it in the prompt, then click record again.")
+                    return
+                }
                 self.controller.start()
             }
         }
