@@ -73,7 +73,7 @@ final class SettingsStore: ObservableObject {
     }
 
     init() {
-        self.micDeviceUID = defaults.string(forKey: "micDeviceUID")
+        self.micDeviceUID = defaults.string(forKey: "micDeviceUID") ?? AudioDeviceManager.builtInMicUID()
         self.captureSystemAudio = defaults.object(forKey: "captureSystemAudio") as? Bool ?? true
         self.whisperModel = WhisperModelChoice(rawValue: defaults.string(forKey: "whisperModel") ?? "") ?? .medium
         self.diarizationMode = DiarizationMode(rawValue: defaults.string(forKey: "diarizationMode") ?? "") ?? .stereo

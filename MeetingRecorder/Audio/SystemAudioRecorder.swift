@@ -101,29 +101,30 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     // MARK: - Stop
 
     func stop(completion: @escaping (Error?) -> Void) {
-        queue.async { [weak self] in
-            guard let self, !self.stopped else {
-                completion(nil)
+        guard !stopped else {
+            completion(nil)
+            return
+        }
+        stopped = true
+
+        let captureStream = stream
+        let url = outputURL
+        let err = startError
+
+        Task {
+            if let captureStream {
+                try? await captureStream.stopCapture()
+            }
+            // Serialize file close with any in-flight sample write on the sample queue.
+            queue.sync {
+                self.file = nil
+            }
+
+            if let err {
+                completion(err)
                 return
             }
-            self.stopped = true
-
-            let semaphore = DispatchSemaphore(value: 0)
-            Task {
-                if let stream = self.stream {
-                    try? await stream.stopCapture()
-                }
-                semaphore.signal()
-            }
-            semaphore.wait()
-
-            self.file = nil  // close + finalize header
-
-            if let startError = self.startError {
-                completion(startError)
-                return
-            }
-            guard let url = self.outputURL else {
+            guard let url else {
                 completion(NSError(domain: "MeetingRecorder", code: 3, userInfo: [NSLocalizedDescriptionKey: "System audio output not configured."]))
                 return
             }

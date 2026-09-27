@@ -47,6 +47,30 @@ enum AudioDeviceManager {
         return deviceUID(id)
     }
 
+    /// Returns the UID of the built-in microphone (MacBook microphone), if any.
+    static func builtInMicUID() -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var dataSize: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &dataSize) == noErr else {
+            return nil
+        }
+        let count = Int(dataSize) / MemoryLayout<AudioDeviceID>.size
+        var ids = [AudioDeviceID](repeating: 0, count: count)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &dataSize, &ids) == noErr else {
+            return nil
+        }
+        for id in ids where inputChannelCount(id) > 0 {
+            if transportType(id) == kAudioDeviceTransportTypeBuiltIn, let uid = deviceUID(id) {
+                return uid
+            }
+        }
+        return nil
+    }
+
     @discardableResult
     static func setDefaultInput(uid: String) -> Bool {
         guard let id = deviceID(forUID: uid) else { return false }
@@ -107,6 +131,18 @@ enum AudioDeviceManager {
             count += Int(buffers[i].mNumberChannels)
         }
         return count
+    }
+
+    private static func transportType(_ id: AudioDeviceID) -> UInt32 {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var value: UInt32 = 0
+        var dataSize = UInt32(MemoryLayout<UInt32>.size)
+        AudioObjectGetPropertyData(id, &address, 0, nil, &dataSize, &value)
+        return value
     }
 
     private static func deviceName(_ id: AudioDeviceID) -> String? {
