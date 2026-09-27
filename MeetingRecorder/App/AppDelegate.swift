@@ -1,8 +1,10 @@
 import AppKit
 import SwiftUI
 import Combine
+import os
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let log = Logger(subsystem: "com.meetingrecorder.app", category: "ui")
     private var statusItem: NSStatusItem!
     private var statusMenu: NSMenu!
     private var toggleMenuItem: NSMenuItem?
@@ -18,7 +20,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         controller.$state
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.updateStatusItem() }
+            .sink { [weak self] _ in
+                self?.updateStatusItem()
+                let panel = self?.floatingPanel
+                panel?.orderFrontRegardless()
+                if let self {
+                    self.log.info("state=\(String(describing: self.controller.state)) panelVisible=\(panel?.isVisible ?? false)")
+                }
+            }
             .store(in: &cancellables)
     }
 
@@ -122,6 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.becomesKeyOnlyIfNeeded = true
         panel.contentView = hosting
 
         if let screen = NSScreen.main {
