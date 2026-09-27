@@ -32,15 +32,15 @@ final class AudioCaptureSession {
 
     func stop(completion: @escaping (Result<(micURL: URL, systemURL: URL?), Error>) -> Void) {
         let micURL = workDir.appendingPathComponent("mic.caf")
-        let systemURL = settings.captureSystemAudio ? workDir.appendingPathComponent("system.caf") : nil
 
         mic.stop()
 
         if let system {
-            system.stop { error in
-                if let error {
+            system.stop { result in
+                switch result {
+                case .failure(let error):
                     completion(.failure(error))
-                } else {
+                case .success(let systemURL):
                     completion(.success((micURL, systemURL)))
                 }
             }

@@ -4,21 +4,25 @@ final class TranscriptionPipeline {
     func run(
         micURL: URL,
         systemURL: URL?,
-        mode: DiarizationMode,
-        modelPath: String,
+        whisperModel: WhisperModelChoice,
         speakerLabels: [String],
         includeTimestamps: Bool,
         generateSummary: Bool,
         outputDirectory: String,
         workDir: URL
     ) throws -> String {
+        // Fall back to mic-only (tinydiarize) when no system audio was captured.
+        let useStereo = systemURL != nil
+        let mode: DiarizationMode = useStereo ? .stereo : .tinydiarize
+        let modelPath = useStereo ? whisperModel.modelPath.path : WhisperModelChoice.tinydiarize.modelPath.path
+
         // 1. Normalize mic to 16 kHz mono
         let micMono = workDir.appendingPathComponent("mic_mono.wav")
         try normalizeToMono16k(input: micURL, output: micMono)
 
         // 2. Prepare whisper input
         let whisperInput: URL
-        if mode == .stereo, let systemURL {
+        if useStereo, let systemURL {
             let systemMono = workDir.appendingPathComponent("system_mono.wav")
             try normalizeToMono16k(input: systemURL, output: systemMono)
             let stereo = workDir.appendingPathComponent("stereo.wav")

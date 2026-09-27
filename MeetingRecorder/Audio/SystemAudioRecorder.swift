@@ -100,9 +100,9 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     // MARK: - Stop
 
-    func stop(completion: @escaping (Error?) -> Void) {
+    func stop(completion: @escaping (Result<URL?, Error>) -> Void) {
         guard !stopped else {
-            completion(nil)
+            completion(.success(nil))
             return
         }
         stopped = true
@@ -121,22 +121,22 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             }
 
             if let err {
-                completion(err)
+                completion(.failure(err))
                 return
             }
             guard let url else {
-                completion(NSError(domain: "MeetingRecorder", code: 3, userInfo: [NSLocalizedDescriptionKey: "System audio output not configured."]))
+                completion(.failure(NSError(domain: "MeetingRecorder", code: 3, userInfo: [NSLocalizedDescriptionKey: "System audio output not configured."])))
                 return
             }
             let fileExists = FileManager.default.fileExists(atPath: url.path)
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             let size = (attrs?[.size] as? Int) ?? 0
-            if !fileExists || size == 0 {
-                completion(NSError(domain: "MeetingRecorder", code: 2, userInfo: [
-                    NSLocalizedDescriptionKey: "No system audio captured. Enable Screen & System Audio Recording in System Settings → Privacy & Security, then try again."
-                ]))
+            if fileExists && size > 0 {
+                completion(.success(url))
             } else {
-                completion(nil)
+                // No system audio captured (nothing playing, or permission absent).
+                // Not an error — caller falls back to mic-only transcription.
+                completion(.success(nil))
             }
         }
     }

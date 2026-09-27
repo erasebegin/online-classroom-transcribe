@@ -1,8 +1,10 @@
 import Foundation
 import Combine
 import AppKit
+import os
 
 final class RecordingController: ObservableObject {
+    private let log = Logger(subsystem: "com.meetingrecorder.app", category: "recording")
     enum State {
         case idle
         case starting
@@ -56,8 +58,7 @@ final class RecordingController: ObservableObject {
         state = .processing
         statusMessage = "Transcribing…"
 
-        let mode: DiarizationMode = settings.captureSystemAudio ? .stereo : .tinydiarize
-        let modelPath = settings.effectiveModel(for: mode).modelPath.path
+        let whisperModel = settings.whisperModel
         let labels = settings.speakerLabels
         let includeTimestamps = settings.includeTimestamps
         let generateSummary = settings.generateSummary
@@ -76,8 +77,7 @@ final class RecordingController: ObservableObject {
                         let outputPath = try pipeline.run(
                             micURL: urls.micURL,
                             systemURL: urls.systemURL,
-                            mode: mode,
-                            modelPath: modelPath,
+                            whisperModel: whisperModel,
                             speakerLabels: labels,
                             includeTimestamps: includeTimestamps,
                             generateSummary: generateSummary,
@@ -103,6 +103,7 @@ final class RecordingController: ObservableObject {
     // MARK: - Completion
 
     private func finish(error: Error) {
+        log.error("Transcription failed: \(error.localizedDescription)")
         state = .idle
         statusMessage = "Error: \(error.localizedDescription)"
         notify(title: "Transcription failed", message: error.localizedDescription)
