@@ -1,11 +1,11 @@
 import Foundation
 import AVFoundation
+import CoreMedia
 import ScreenCaptureKit
 
 final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var stream: SCStream?
-    private var writer: AVAssetWriter?
-    private var writerInput: AVAssetWriterInput?
+    private var file: AVAudioFile?
     private let queue = DispatchQueue(label: "com.meetingrecorder.systemaudio")
     private var outputURL: URL?
     private var stopped = false
@@ -58,35 +58,44 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, !stopped, let outputURL else { return }
 
-        // Defer writer creation until the first audio sample so we can provide
-        // the source format hint (required for passthrough to .caf).
-        if writer == nil {
-            guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer) else { return }
-            do {
-                let writer = try AVAssetWriter(outputURL: outputURL, fileType: .caf)
-                let input = AVAssetWriterInput(
-                    mediaType: .audio,
-                    outputSettings: nil,
-                    sourceFormatHint: formatDesc
-                )
-                input.expectsMediaDataInRealTime = true
-                try writer.add(input)
-                writer.startWriting()
-                writer.startSession(atSourceTime: sampleBuffer.presentationTimeStamp)
-                self.writer = writer
-                self.writerInput = input
-            } catch {
-                self.startError = error
-                return
-            }
+        // Create the AVAudioFile from the first sample's native format (.caf
+        // supports LPCM/Float32 as-is — no passthrough writer needed).
+        if file == nil {
+            guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
+                  let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc) else { return }
+            var asbd = asbdPtr.pointee
+            guard let avFormat = AVAudioFormat(streamDescription: &asbd) else { return }
+            file = try? AVAudioFile(forWriting: outputURL, settings: avFormat.settings)
         }
 
-        guard let input = writerInput, input.isReadyForMoreMediaData else { return }
-        input.append(sampleBuffer)
+        guard let file, let pcm = Self.makePCMBuffer(from: sampleBuffer) else { return }
+        try? file.write(from: pcm)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         startError = error
+    }
+
+    // MARK: - Conversion
+
+    private static func makePCMBuffer(from sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
+        guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc) else { return nil }
+        var asbd = asbdPtr.pointee
+        guard let avFormat = AVAudioFormat(streamDescription: &asbd) else { return nil }
+        let numSamples = AVAudioFrameCount(CMSampleBufferGetNumSamples(sampleBuffer))
+        guard numSamples > 0, let pcm = AVAudioPCMBuffer(pcmFormat: avFormat, frameCapacity: numSamples) else {
+            return nil
+        }
+        pcm.frameLength = numSamples
+        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
+            sampleBuffer,
+            at: 0,
+            frameCount: Int32(numSamples),
+            into: pcm.mutableAudioBufferList
+        )
+        guard status == noErr else { return nil }
+        return pcm
     }
 
     // MARK: - Stop
@@ -104,13 +113,11 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 if let stream = self.stream {
                     try? await stream.stopCapture()
                 }
-                self.writerInput?.markAsFinished()
-                if let writer = self.writer {
-                    await writer.finishWriting()
-                }
                 semaphore.signal()
             }
             semaphore.wait()
+
+            self.file = nil  // close + finalize header
 
             if let startError = self.startError {
                 completion(startError)
