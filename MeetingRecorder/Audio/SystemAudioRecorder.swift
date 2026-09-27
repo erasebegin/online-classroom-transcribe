@@ -5,7 +5,7 @@ import ScreenCaptureKit
 
 final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var stream: SCStream?
-    private var file: AVAudioFile?
+    private var writer: Float32WAVWriter?
     private let queue = DispatchQueue(label: "com.meetingrecorder.systemaudio")
     private var outputURL: URL?
     private var stopped = false
@@ -58,18 +58,22 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, !stopped, let outputURL else { return }
 
-        // Create the AVAudioFile from the first sample's native format (.caf
-        // supports LPCM/Float32 as-is — no passthrough writer needed).
-        if file == nil {
+        // Create the WAV writer from the first sample's native rate + channels.
+        if writer == nil {
             guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
                   let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc) else { return }
-            var asbd = asbdPtr.pointee
-            guard let avFormat = AVAudioFormat(streamDescription: &asbd) else { return }
-            file = try? AVAudioFile(forWriting: outputURL, settings: avFormat.settings)
+            let asbd = asbdPtr.pointee
+            writer = try? Float32WAVWriter(
+                url: outputURL,
+                sampleRate: asbd.mSampleRate,
+                channels: Int(asbd.mChannelsPerFrame)
+            )
         }
 
-        guard let file, let pcm = Self.makePCMBuffer(from: sampleBuffer) else { return }
-        try? file.write(from: pcm)
+        guard let writer,
+              let pcm = Self.makePCMBuffer(from: sampleBuffer),
+              let samples = pcm.interleavedFloatArray() else { return }
+        writer.append(samples: samples)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -117,7 +121,8 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             // Serialize file close with any in-flight sample write on the sample queue.
             queue.sync {
-                self.file = nil
+                self.writer?.close()
+                self.writer = nil
             }
 
             if let err {

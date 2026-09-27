@@ -3,7 +3,7 @@ import AVFoundation
 
 final class MicrophoneRecorder {
     private let engine = AVAudioEngine()
-    private var file: AVAudioFile?
+    private var writer: Float32WAVWriter?
     private var startDate = Date()
     private let levelLock = NSLock()
     private var _level: Float = 0
@@ -24,15 +24,17 @@ final class MicrophoneRecorder {
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
 
-        // Write raw input audio directly (no in-process conversion — ffmpeg
-        // normalizes to 16 kHz mono later). .caf supports the native
-        // Float32/non-interleaved format as-is.
-        file = try AVAudioFile(forWriting: url, settings: inputFormat.settings)
+        // Write raw interleaved Float32 to a WAV; ffmpeg resamples to 16 kHz mono later.
+        writer = try Float32WAVWriter(
+            url: url,
+            sampleRate: inputFormat.sampleRate,
+            channels: Int(inputFormat.channelCount)
+        )
 
         input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
             guard let self else { return }
-            if let file = self.file {
-                try? file.write(from: buffer)
+            if let samples = buffer.interleavedFloatArray() {
+                self.writer?.append(samples: samples)
             }
             self.updateLevel(buffer)
         }
@@ -50,7 +52,8 @@ final class MicrophoneRecorder {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
         }
-        file = nil
+        writer?.close()
+        writer = nil
     }
 
     private func updateLevel(_ buffer: AVAudioPCMBuffer) {

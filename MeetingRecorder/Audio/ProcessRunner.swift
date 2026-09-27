@@ -7,12 +7,12 @@ enum ToolPaths {
 }
 
 enum ProcessError: LocalizedError {
-    case nonZeroExit(code: Int32, message: String)
+    case nonZeroExit(executable: String, code: Int32, reason: String, message: String)
 
     var errorDescription: String? {
         switch self {
-        case .nonZeroExit(let code, let message):
-            return "Command failed (\(code)): \(message)"
+        case .nonZeroExit(let executable, let code, let reason, let message):
+            return "\(executable) failed (\(code), \(reason)): \(message)"
         }
     }
 }
@@ -36,7 +36,14 @@ enum ProcessRunner {
         let stderr = String(data: stderrPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
 
         guard process.terminationStatus == 0 else {
-            throw ProcessError.nonZeroExit(code: process.terminationStatus, message: stderr.isEmpty ? stdout : stderr)
+            let reason = process.terminationReason == .exit ? "exit" : "signal"
+            let message = stderr.isEmpty ? stdout : stderr
+            throw ProcessError.nonZeroExit(
+                executable: (executable as NSString).lastPathComponent,
+                code: process.terminationStatus,
+                reason: reason,
+                message: message
+            )
         }
         return (stdout, stderr)
     }
