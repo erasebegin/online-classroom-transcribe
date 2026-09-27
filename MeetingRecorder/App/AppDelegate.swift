@@ -155,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.title = "Meeting Recorder Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
+            window.setContentSize(NSSize(width: 480, height: 560))
             window.center()
             settingsWindow = window
         }
