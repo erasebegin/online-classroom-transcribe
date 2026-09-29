@@ -15,6 +15,7 @@ final class RecordingController: ObservableObject {
     @Published var state: State = .idle
     @Published var elapsed: TimeInterval = 0
     @Published var micLevel: Float = 0
+    @Published var progress: Double = 0
     @Published var statusMessage: String = "Ready"
 
     let settings = SettingsStore()
@@ -58,6 +59,7 @@ final class RecordingController: ObservableObject {
         timer = nil
         state = .processing
         statusMessage = "Transcribing…"
+        progress = 0
 
         let whisperModel = settings.whisperModel
         let labels = settings.speakerLabels
@@ -83,7 +85,10 @@ final class RecordingController: ObservableObject {
                             includeTimestamps: includeTimestamps,
                             generateSummary: generateSummary,
                             outputDirectory: outputDirectory,
-                            workDir: session.workDir
+                            workDir: session.workDir,
+                            progress: { value in
+                                DispatchQueue.main.async { self.progress = value }
+                            }
                         )
                         session.cleanup()
                         DispatchQueue.main.async { self.finish(outputPath: outputPath) }
@@ -111,6 +116,7 @@ final class RecordingController: ObservableObject {
     }
 
     private func finish(outputPath: String) {
+        progress = 1
         state = .idle
         statusMessage = "Saved transcript"
         notify(title: "Transcript ready", message: outputPath)

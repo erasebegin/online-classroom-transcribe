@@ -115,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onSettings: { [weak self] in self?.openSettings() }
         )
         let hosting = NSHostingView(rootView: view)
-        let size = NSSize(width: 190, height: 48)
+        let size = NSSize(width: 260, height: 48)
         hosting.frame = NSRect(origin: .zero, size: size)
 
         let panel = NSPanel(

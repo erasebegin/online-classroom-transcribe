@@ -12,7 +12,8 @@ final class TranscriptionPipeline {
         includeTimestamps: Bool,
         generateSummary: Bool,
         outputDirectory: String,
-        workDir: URL
+        workDir: URL,
+        progress: @escaping (Double) -> Void
     ) throws -> String {
         // Fall back to mic-only (tinydiarize) when no system audio was captured.
         let useStereo = systemURL != nil
@@ -44,7 +45,8 @@ final class TranscriptionPipeline {
             modelPath: modelPath,
             mode: mode,
             language: "en",
-            workDir: workDir
+            workDir: workDir,
+            progress: progress
         )
         log.info("pipeline: whisper segments=\(segments.count, privacy: .public)")
         guard !segments.isEmpty else {

@@ -20,6 +20,15 @@ struct FloatingWidgetView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Stop recording")
+            } else if controller.state == .processing {
+                HStack(spacing: 6) {
+                    Text("Transcribing…")
+                        .font(.system(.caption).weight(.medium))
+                        .foregroundStyle(.secondary)
+                    ProgressView(value: controller.progress)
+                        .progressViewStyle(.linear)
+                        .frame(width: 90)
+                }
             } else {
                 Text(statusText)
                     .font(.system(.body).weight(.medium))
