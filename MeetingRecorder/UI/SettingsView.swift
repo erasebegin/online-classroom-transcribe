@@ -32,7 +32,7 @@ struct SettingsView: View {
             Section("Transcription") {
                 if settings.captureSystemAudio {
                     Picker("Whisper model", selection: $settings.whisperModel) {
-                        ForEach([WhisperModelChoice.small, .medium, .largeV3Turbo]) { model in
+                        ForEach([WhisperModelChoice.small, .largeV3Turbo]) { model in
                             Text(model.displayName).tag(model)
                         }
                     }
