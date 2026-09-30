@@ -14,6 +14,7 @@ final class WhisperTranscriber {
             "-m", modelPath,
             "-f", audioURL.path,
             "-l", language,
+            "-pp",          // stream decode progress (progress = N%) to stderr
             "-ojf",
             "-of", base
         ]
@@ -24,11 +25,10 @@ final class WhisperTranscriber {
             args.append("-tdrz")
         }
 
-        let duration = (try? audioDuration(audioURL)) ?? 0
-
         try ProcessRunner.runStreaming(ToolPaths.whisperCli, args) { line in
-            guard duration > 0, let end = Self.parseEndTimestamp(line) else { return }
-            progress(min(max(end / duration, 0), 1))
+            if let p = Self.parseProgressPercent(line) {
+                progress(p)
+            }
         }
 
         let jsonURL = URL(fileURLWithPath: base + ".json")
@@ -37,28 +37,25 @@ final class WhisperTranscriber {
         return output.transcription
     }
 
-    private func audioDuration(_ url: URL) throws -> Double {
-        let result = try ProcessRunner.run(ToolPaths.ffprobe, [
-            "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            url.path
-        ])
-        return Double(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-    }
-
-    /// Parses the end timestamp from a whisper progress line like
-    /// `[00:00:00.000 --> 00:00:02.560]  text`. Returns seconds.
-    static func parseEndTimestamp(_ line: String) -> Double? {
-        guard let arrow = line.range(of: "-->") else { return nil }
-        let tail = String(line[arrow.upperBound...]).trimmingCharacters(in: .whitespaces)
-        guard let bracket = tail.firstIndex(of: "]") else { return nil }
-        let ts = String(tail[..<bracket])
-        let parts = ts.split(separator: ":")
-        guard parts.count == 3 else { return nil }
-        let h = Double(parts[0]) ?? 0
-        let m = Double(parts[1]) ?? 0
-        let s = Double(parts[2]) ?? 0
-        return h * 3600 + m * 60 + s
+    /// Parses `whisper_print_progress_callback: progress = 42%` → 0.42.
+    static func parseProgressPercent(_ line: String) -> Double? {
+        guard let eq = line.range(of: "progress =") else { return nil }
+        let tail = line[eq.upperBound...]
+        var digits = ""
+        var sawDigit = false
+        for ch in tail {
+            if ch.isNumber {
+                digits.append(ch)
+                sawDigit = true
+            } else if ch == "%" {
+                break
+            } else if ch == " " || ch == "\t" {
+                continue
+            } else {
+                return nil
+            }
+        }
+        guard sawDigit, let p = Double(digits) else { return nil }
+        return min(max(p / 100.0, 0), 1)
     }
 }

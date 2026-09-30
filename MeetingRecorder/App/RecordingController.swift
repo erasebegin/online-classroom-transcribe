@@ -16,12 +16,14 @@ final class RecordingController: ObservableObject {
     @Published var elapsed: TimeInterval = 0
     @Published var micLevel: Float = 0
     @Published var progress: Double = 0
+    @Published var transcriptionElapsed: TimeInterval = 0
     @Published var statusMessage: String = "Ready"
 
     let settings = SettingsStore()
 
     private var session: AudioCaptureSession?
     private var timer: Timer?
+    private var processingTimer: Timer?
 
     var isRecording: Bool { state == .recording }
 
@@ -60,6 +62,8 @@ final class RecordingController: ObservableObject {
         state = .processing
         statusMessage = "Transcribing…"
         progress = 0
+        transcriptionElapsed = 0
+        startProcessingTimer()
 
         let whisperModel = settings.whisperModel
         let labels = settings.speakerLabels
@@ -109,6 +113,7 @@ final class RecordingController: ObservableObject {
     // MARK: - Completion
 
     private func finish(error: Error) {
+        stopProcessingTimer()
         log.error("Transcription failed: \(error.localizedDescription, privacy: .public)")
         state = .idle
         statusMessage = "Error: \(error.localizedDescription)"
@@ -116,6 +121,7 @@ final class RecordingController: ObservableObject {
     }
 
     private func finish(outputPath: String) {
+        stopProcessingTimer()
         progress = 1
         state = .idle
         statusMessage = "Saved transcript"
@@ -138,5 +144,16 @@ final class RecordingController: ObservableObject {
             self.elapsed = session.elapsed
             self.micLevel = session.micLevel
         }
+    }
+
+    private func startProcessingTimer() {
+        processingTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            self?.transcriptionElapsed += 0.1
+        }
+    }
+
+    private func stopProcessingTimer() {
+        processingTimer?.invalidate()
+        processingTimer = nil
     }
 }

@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.updateStatusItem()
+                self?.resizeFloatingPanel()
                 let panel = self?.floatingPanel
                 panel?.orderFrontRegardless()
                 if let self {
@@ -115,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onSettings: { [weak self] in self?.openSettings() }
         )
         let hosting = NSHostingView(rootView: view)
-        let size = NSSize(width: 260, height: 48)
+        let size = NSSize(width: 260, height: FloatingWidgetView.collapsedHeight)
         hosting.frame = NSRect(origin: .zero, size: size)
 
         let panel = NSPanel(
@@ -143,6 +144,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         panel.orderFrontRegardless()
         floatingPanel = panel
+    }
+
+    private func resizeFloatingPanel() {
+        guard let panel = floatingPanel else { return }
+        let expanded = controller.state == .processing
+        let height = expanded ? FloatingWidgetView.expandedHeight : FloatingWidgetView.collapsedHeight
+        let size = NSSize(width: 260, height: height)
+        guard abs(panel.frame.height - height) > 0.5 else { return }
+        // Keep the top edge fixed so the panel grows downward.
+        let topY = panel.frame.maxY
+        let newFrame = NSRect(x: panel.frame.minX, y: topY - height, width: size.width, height: size.height)
+        panel.setFrame(newFrame, display: true, animate: true)
+        (panel.contentView as? NSHostingView<FloatingWidgetView>)?.setFrameSize(size)
     }
 
     // MARK: - Settings window

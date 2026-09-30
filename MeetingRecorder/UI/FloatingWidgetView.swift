@@ -1,42 +1,58 @@
 import SwiftUI
 
 struct FloatingWidgetView: View {
+    static let collapsedHeight: CGFloat = 48
+    static let expandedHeight: CGFloat = 72
+
     @ObservedObject var controller: RecordingController
     var onStart: () -> Void
     var onSettings: () -> Void
 
+    private var isProcessing: Bool { controller.state == .processing }
+
     var body: some View {
-        HStack(spacing: 10) {
-            indicator
-            if controller.isRecording {
-                Text(Self.timeString(controller.elapsed))
-                    .font(.system(.body, design: .monospaced).weight(.medium))
-                levelMeter
-                Button(action: { controller.stop() }) {
-                    Image(systemName: "stop.fill")
-                        .foregroundColor(.white)
-                        .frame(width: 20, height: 20)
-                        .background(Circle().fill(Color.red))
-                }
-                .buttonStyle(.plain)
-                .help("Stop recording")
-            } else if controller.state == .processing {
-                HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                indicator
+                if controller.isRecording {
+                    Text(Self.timeString(controller.elapsed))
+                        .font(.system(.body, design: .monospaced).weight(.medium))
+                    levelMeter
+                    stopButton
+                } else if isProcessing {
                     Text("Transcribing…")
                         .font(.system(.caption).weight(.medium))
                         .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Text(Self.timeString(controller.transcriptionElapsed))
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(statusText)
+                        .font(.system(.body).weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(height: Self.collapsedHeight)
+            .padding(.horizontal, 14)
+
+            if isProcessing {
+                HStack(spacing: 8) {
                     ProgressView(value: controller.progress)
                         .progressViewStyle(.linear)
-                        .frame(width: 90)
+                    Text("\(Int(controller.progress * 100))%")
+                        .font(.system(.caption, design: .monospaced).weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 38, alignment: .trailing)
                 }
-            } else {
-                Text(statusText)
-                    .font(.system(.body).weight(.medium))
-                    .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+                .frame(maxHeight: .infinity)
+                .transition(.opacity)
             }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 48)
+        .frame(width: 260, height: isProcessing ? Self.expandedHeight : Self.collapsedHeight)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -45,14 +61,26 @@ struct FloatingWidgetView: View {
                         .strokeBorder(Color.white.opacity(0.3))
                 )
         )
+        .animation(.easeInOut(duration: 0.2), value: controller.state)
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onTapGesture {
-            if !controller.isRecording { onStart() }
+            if controller.state == .idle { onStart() }
         }
         .contextMenu {
             Button("Settings…") { onSettings() }
             Button("Quit Meeting Recorder") { NSApp.terminate(nil) }
         }
+    }
+
+    private var stopButton: some View {
+        Button(action: { controller.stop() }) {
+            Image(systemName: "stop.fill")
+                .foregroundColor(.white)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.red))
+        }
+        .buttonStyle(.plain)
+        .help("Stop recording")
     }
 
     private var statusText: String {
