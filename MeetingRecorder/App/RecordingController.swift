@@ -110,6 +110,46 @@ final class RecordingController: ObservableObject {
         statusMessage = message
     }
 
+    /// Transcribes an audio file dragged onto the widget (no recording involved).
+    func transcribeDroppedFile(_ url: URL) {
+        guard state == .idle else {
+            log.info("Ignored drop while state=\(String(describing: self.state), privacy: .public)")
+            return
+        }
+        state = .processing
+        statusMessage = "Transcribing…"
+        progress = 0
+        transcriptionElapsed = 0
+        startProcessingTimer()
+
+        let whisperModel = settings.whisperModel
+        let labels = settings.speakerLabels
+        let includeTimestamps = settings.includeTimestamps
+        let generateSummary = settings.generateSummary
+        let outputDirectory = settings.outputDirectory
+        let pipeline = TranscriptionPipeline()
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            do {
+                let outputPath = try pipeline.runDropped(
+                    audioURL: url,
+                    whisperModel: whisperModel,
+                    speakerLabels: labels,
+                    includeTimestamps: includeTimestamps,
+                    generateSummary: generateSummary,
+                    outputDirectory: outputDirectory,
+                    progress: { value in
+                        DispatchQueue.main.async { self.progress = value }
+                    }
+                )
+                DispatchQueue.main.async { self.finish(outputPath: outputPath) }
+            } catch {
+                DispatchQueue.main.async { self.finish(error: error) }
+            }
+        }
+    }
+
     // MARK: - Completion
 
     private func finish(error: Error) {

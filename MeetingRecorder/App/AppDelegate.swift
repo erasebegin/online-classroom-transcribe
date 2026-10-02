@@ -119,12 +119,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let size = NSSize(width: 260, height: FloatingWidgetView.collapsedHeight)
         hosting.frame = NSRect(origin: .zero, size: size)
 
-        let panel = NSPanel(
+        let panel = DropPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
+        panel.onFileDropped = { [weak self] url in
+            self?.controller.transcribeDroppedFile(url)
+        }
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true

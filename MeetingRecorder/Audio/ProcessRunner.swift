@@ -2,6 +2,7 @@ import Foundation
 
 enum ToolPaths {
     static let ffmpeg = "/opt/homebrew/bin/ffmpeg"
+    static let ffprobe = "/opt/homebrew/bin/ffprobe"
     static let whisperCli = "/opt/homebrew/bin/whisper-cli"
     static let ollama = "/opt/homebrew/bin/ollama"
 }

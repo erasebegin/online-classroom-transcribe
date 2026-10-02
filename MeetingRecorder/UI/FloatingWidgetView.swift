@@ -70,6 +70,7 @@ struct FloatingWidgetView: View {
             Button("Settings…") { onSettings() }
             Button("Quit Meeting Recorder") { NSApp.terminate(nil) }
         }
+        .help("Click to record · Drop an audio file (mp3, m4a, wav…) to transcribe it")
     }
 
     private var stopButton: some View {

@@ -38,7 +38,7 @@ final class TranscriptionPipeline {
             whisperInput = micMono
         }
 
-        // 2. Transcribe
+        // 3. Transcribe
         let transcriber = WhisperTranscriber()
         let segments = try transcriber.transcribe(
             audioURL: whisperInput,
@@ -53,28 +53,110 @@ final class TranscriptionPipeline {
             throw NSError(domain: "MeetingRecorder", code: 4, userInfo: [NSLocalizedDescriptionKey: "No transcription produced."])
         }
 
-        // 3. Format markdown
+        // 4. Format, summarize, write
+        return try renderAndWrite(
+            segments: segments,
+            mode: mode,
+            speakerLabels: speakerLabels,
+            includeTimestamps: includeTimestamps,
+            generateSummary: generateSummary,
+            outputDirectory: outputDirectory
+        )
+    }
+
+    /// Transcribes a user-dropped audio file (mp3/m4a/wav/…).
+    /// Stereo files use channel-split diarization; mono files use tinydiarize.
+    func runDropped(
+        audioURL: URL,
+        whisperModel: WhisperModelChoice,
+        speakerLabels: [String],
+        includeTimestamps: Bool,
+        generateSummary: Bool,
+        outputDirectory: String,
+        progress: @escaping (Double) -> Void
+    ) throws -> String {
+        let workDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MeetingRecorder-drop-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workDir) }
+
+        let channels = try detectChannels(audioURL)
+        let stereo = channels >= 2
+        let mode: DiarizationMode = stereo ? .stereo : .tinydiarize
+        let modelPath = stereo ? whisperModel.modelPath.path : WhisperModelChoice.tinydiarize.modelPath.path
+        log.info("drop pipeline: stereo=\(stereo, privacy: .public) model=\((modelPath as NSString).lastPathComponent, privacy: .public)")
+
+        // Convert to 16 kHz WAV, preserving channel layout.
+        let input = workDir.appendingPathComponent("input.wav")
+        if stereo {
+            try normalizeToStereo16k(input: audioURL, output: input)
+        } else {
+            try normalizeToMono16k(input: audioURL, output: input)
+        }
+
+        let transcriber = WhisperTranscriber()
+        let segments = try transcriber.transcribe(
+            audioURL: input,
+            modelPath: modelPath,
+            mode: mode,
+            language: "en",
+            workDir: workDir,
+            progress: progress
+        )
+        log.info("drop pipeline: whisper segments=\(segments.count, privacy: .public)")
+        guard !segments.isEmpty else {
+            throw NSError(domain: "MeetingRecorder", code: 4, userInfo: [NSLocalizedDescriptionKey: "No transcription produced."])
+        }
+
+        return try renderAndWrite(
+            segments: segments,
+            mode: mode,
+            speakerLabels: speakerLabels,
+            includeTimestamps: includeTimestamps,
+            generateSummary: generateSummary,
+            outputDirectory: outputDirectory
+        )
+    }
+
+    // MARK: - Formatting
+
+    private func renderAndWrite(
+        segments: [WhisperSegment],
+        mode: DiarizationMode,
+        speakerLabels: [String],
+        includeTimestamps: Bool,
+        generateSummary: Bool,
+        outputDirectory: String
+    ) throws -> String {
         let formatter = TranscriptFormatter()
         var markdown = formatter.format(
             segments: segments,
             options: .init(speakerLabels: speakerLabels, includeTimestamps: includeTimestamps, mode: mode)
         )
 
-        // 4. Optional summary
         if generateSummary {
             if let summary = OllamaSummarizer().summarize(transcript: markdown) {
                 markdown += "\n\n## Summary\n\n\(summary)\n"
             }
         }
 
-        // 5. Write file
         return try write(markdown: markdown, toDirectory: outputDirectory)
     }
+
+    // MARK: - ffmpeg helpers
 
     private func normalizeToMono16k(input: URL, output: URL) throws {
         try ProcessRunner.run(ToolPaths.ffmpeg, [
             "-y", "-i", input.path,
             "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
+            output.path
+        ])
+    }
+
+    private func normalizeToStereo16k(input: URL, output: URL) throws {
+        try ProcessRunner.run(ToolPaths.ffmpeg, [
+            "-y", "-i", input.path,
+            "-ar", "16000", "-ac", "2", "-c:a", "pcm_s16le",
             output.path
         ])
     }
@@ -89,6 +171,17 @@ final class TranscriptionPipeline {
             "-ar", "16000", "-ac", "2", "-c:a", "pcm_s16le",
             output.path
         ])
+    }
+
+    private func detectChannels(_ url: URL) throws -> Int {
+        let (stdout, _) = try ProcessRunner.run(ToolPaths.ffprobe, [
+            "-v", "error",
+            "-select_streams", "a:0",
+            "-show_entries", "stream=channels",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            url.path
+        ])
+        return Int(stdout.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 1
     }
 
     private func write(markdown: String, toDirectory directory: String) throws -> String {
