@@ -25,6 +25,10 @@ enum ProcessRunner {
     }
 
     /// Runs a process, streaming stderr lines to `onStderr` as they arrive.
+    ///
+    /// Drains both pipes on dedicated background queues. This is critical: if a
+    /// pipe fills up (whisper prints segments to stderr during decode), the child
+    /// blocks forever on `write` and the whole transcription deadlocks at 0% CPU.
     @discardableResult
     static func runStreaming(_ executable: String, _ args: [String], onStderr: @escaping (String) -> Void) throws -> (stdout: String, stderr: String) {
         let process = Process()
@@ -36,30 +40,61 @@ enum ProcessRunner {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
+        let stdoutHandle = stdoutPipe.fileHandleForReading
         let stderrHandle = stderrPipe.fileHandleForReading
-        let stderrLock = NSLock()
-        var stderrAccum = Data()
-        stderrHandle.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty { return }
-            stderrLock.lock()
-            stderrAccum.append(data)
-            stderrLock.unlock()
-            if let chunk = String(data: data, encoding: .utf8) {
-                for line in chunk.split(separator: "\n", omittingEmptySubsequences: true) {
-                    onStderr(String(line))
+
+        let lock = NSLock()
+        var stdoutData = Data()
+        var stderrData = Data()
+        var stderrLineBuffer = ""
+        let group = DispatchGroup()
+
+        // Drain stderr continuously, splitting into lines for the caller.
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { group.leave() }
+            while true {
+                let data = stderrHandle.availableData
+                if data.isEmpty { break }
+                lock.lock()
+                stderrData.append(data)
+                lock.unlock()
+                guard let chunk = String(data: data, encoding: .utf8) else { continue }
+                lock.lock()
+                stderrLineBuffer += chunk
+                var lines: [String] = []
+                while let nl = stderrLineBuffer.firstIndex(of: "\n") {
+                    lines.append(String(stderrLineBuffer[..<nl]))
+                    stderrLineBuffer.removeSubrange(stderrLineBuffer.startIndex...nl)
                 }
+                lock.unlock()
+                for line in lines {
+                    onStderr(line)
+                }
+            }
+        }
+
+        // Drain stdout.
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { group.leave() }
+            while true {
+                let data = stdoutHandle.availableData
+                if data.isEmpty { break }
+                lock.lock()
+                stdoutData.append(data)
+                lock.unlock()
             }
         }
 
         try process.run()
         process.waitUntilExit()
-        stderrHandle.readabilityHandler = nil
+        group.wait()
 
-        stderrLock.lock()
-        let stderr = String(data: stderrAccum, encoding: .utf8) ?? ""
-        stderrLock.unlock()
-        let stdout = String(data: stdoutPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        lock.lock()
+        let stderr = String(data: stderrData, encoding: .utf8) ?? ""
+        let stdout = String(data: stdoutData, encoding: .utf8) ?? ""
+        lock.unlock()
 
         guard process.terminationStatus == 0 else {
             let reason = process.terminationReason == .exit ? "exit" : "signal"
