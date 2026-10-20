@@ -11,6 +11,7 @@ final class TranscriptionPipeline {
         speakerLabels: [String],
         includeTimestamps: Bool,
         generateSummary: Bool,
+        detectStudentName: Bool,
         outputDirectory: String,
         workDir: URL,
         progress: @escaping (Double) -> Void
@@ -60,6 +61,7 @@ final class TranscriptionPipeline {
             speakerLabels: speakerLabels,
             includeTimestamps: includeTimestamps,
             generateSummary: generateSummary,
+            detectStudentName: detectStudentName,
             outputDirectory: outputDirectory
         )
     }
@@ -72,6 +74,7 @@ final class TranscriptionPipeline {
         speakerLabels: [String],
         includeTimestamps: Bool,
         generateSummary: Bool,
+        detectStudentName: Bool,
         outputDirectory: String,
         progress: @escaping (Double) -> Void
     ) throws -> String {
@@ -114,6 +117,7 @@ final class TranscriptionPipeline {
             speakerLabels: speakerLabels,
             includeTimestamps: includeTimestamps,
             generateSummary: generateSummary,
+            detectStudentName: detectStudentName,
             outputDirectory: outputDirectory
         )
     }
@@ -126,6 +130,7 @@ final class TranscriptionPipeline {
         speakerLabels: [String],
         includeTimestamps: Bool,
         generateSummary: Bool,
+        detectStudentName: Bool,
         outputDirectory: String
     ) throws -> String {
         let formatter = TranscriptFormatter()
@@ -140,7 +145,8 @@ final class TranscriptionPipeline {
             }
         }
 
-        return try write(markdown: markdown, toDirectory: outputDirectory)
+        let studentName = detectStudentName ? StudentNameExtractor().extractName(from: markdown) : nil
+        return try write(markdown: markdown, toDirectory: outputDirectory, studentName: studentName)
     }
 
     // MARK: - ffmpeg helpers
@@ -184,15 +190,31 @@ final class TranscriptionPipeline {
         return Int(stdout.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 1
     }
 
-    private func write(markdown: String, toDirectory directory: String) throws -> String {
+    private func write(markdown: String, toDirectory directory: String, studentName: String?) throws -> String {
         let dir = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HHmmss"
-        let name = "Transcript \(formatter.string(from: Date())).md"
+        let stamp = formatter.string(from: Date())
+        let name: String
+        if let student = studentName.map(sanitize), !student.isEmpty {
+            name = "Transcript \(stamp) - \(student).md"
+        } else {
+            name = "Transcript \(stamp).md"
+        }
         let url = dir.appendingPathComponent(name)
         try markdown.write(to: url, atomically: true, encoding: .utf8)
         return url.path
+    }
+
+    /// Makes a name safe for a macOS filename.
+    private func sanitize(_ name: String) -> String {
+        let forbidden: Set<Character> = ["/", ":", "\0"]
+        var s = String(name.filter { !forbidden.contains($0) })
+        s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if s.count > 60 { s = String(s.prefix(60)) }
+        return s
     }
 }

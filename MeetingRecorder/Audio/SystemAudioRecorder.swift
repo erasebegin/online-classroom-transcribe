@@ -11,7 +11,25 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var stopped = false
     private var startError: Error?
 
+    /// Seconds since the last non-silent system-audio sample (from capture start if never).
+    var silenceDuration: TimeInterval {
+        silenceLock.lock()
+        defer { silenceLock.unlock() }
+        let reference = lastNonSilentDate ?? captureStartDate ?? Date()
+        return max(0, Date().timeIntervalSince(reference))
+    }
+    private var captureStartDate: Date?
+    private var lastNonSilentDate: Date?
+    private let silenceLock = NSLock()
+    /// RMS amplitude below which a system-audio buffer counts as silence.
+    private let silenceThreshold: Float = 0.004
+
     func start(to url: URL) throws {
+        silenceLock.lock()
+        captureStartDate = Date()
+        lastNonSilentDate = nil
+        silenceLock.unlock()
+
         var capturedError: Error?
         let semaphore = DispatchSemaphore(value: 0)
         Task {
@@ -74,6 +92,12 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
               let pcm = Self.makePCMBuffer(from: sampleBuffer),
               let samples = pcm.interleavedFloatArray() else { return }
         writer.append(samples: samples)
+
+        if Self.rms(samples) >= silenceThreshold {
+            silenceLock.lock()
+            lastNonSilentDate = Date()
+            silenceLock.unlock()
+        }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -100,6 +124,14 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         )
         guard status == noErr else { return nil }
         return pcm
+    }
+
+    /// RMS amplitude of interleaved Float32 samples across all channels.
+    private static func rms(_ samples: [Float]) -> Float {
+        guard !samples.isEmpty else { return 0 }
+        var sum: Double = 0
+        for s in samples { sum += Double(s) * Double(s) }
+        return Float((sum / Double(samples.count)).squareRoot())
     }
 
     // MARK: - Stop

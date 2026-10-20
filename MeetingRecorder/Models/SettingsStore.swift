@@ -68,8 +68,17 @@ final class SettingsStore: ObservableObject {
     @Published var generateSummary: Bool {
         didSet { defaults.set(generateSummary, forKey: "generateSummary") }
     }
+    @Published var detectStudentName: Bool {
+        didSet { defaults.set(detectStudentName, forKey: "detectStudentName") }
+    }
     @Published var includeTimestamps: Bool {
         didSet { defaults.set(includeTimestamps, forKey: "includeTimestamps") }
+    }
+    @Published var autoStopOnStudentSilence: Bool {
+        didSet { defaults.set(autoStopOnStudentSilence, forKey: "autoStopOnStudentSilence") }
+    }
+    @Published var studentSilenceTimeoutMinutes: Double {
+        didSet { defaults.set(studentSilenceTimeoutMinutes, forKey: "studentSilenceTimeoutMinutes") }
     }
 
     init() {
@@ -81,7 +90,10 @@ final class SettingsStore: ObservableObject {
         let stored = defaults.stringArray(forKey: "speakerLabels")
         self.speakerLabels = (stored?.isEmpty == false) ? stored! : ["Teacher", "Student"]
         self.generateSummary = defaults.object(forKey: "generateSummary") as? Bool ?? false
+        self.detectStudentName = defaults.object(forKey: "detectStudentName") as? Bool ?? true
         self.includeTimestamps = defaults.object(forKey: "includeTimestamps") as? Bool ?? true
+        self.autoStopOnStudentSilence = defaults.object(forKey: "autoStopOnStudentSilence") as? Bool ?? true
+        self.studentSilenceTimeoutMinutes = defaults.object(forKey: "studentSilenceTimeoutMinutes") as? Double ?? 5
     }
 
     static var defaultOutputDirectory: String {

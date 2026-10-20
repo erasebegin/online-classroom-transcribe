@@ -22,6 +22,19 @@ struct SettingsView: View {
                     Picker("Diarization", selection: $settings.diarizationMode) {
                         Text("Stereo split (system vs mic)").tag(DiarizationMode.stereo)
                     }
+
+                    Toggle("Auto-stop when students are silent", isOn: $settings.autoStopOnStudentSilence)
+                        .help("Stops recording and starts transcription after a period with no student (system) audio.")
+
+                    if settings.autoStopOnStudentSilence {
+                        HStack {
+                            Text("Silence timeout")
+                            Spacer()
+                            TextField("Minutes", value: $settings.studentSilenceTimeoutMinutes, format: .number)
+                                .frame(width: 60)
+                            Text("min")
+                        }
+                    }
                 } else {
                     Picker("Diarization", selection: $settings.diarizationMode) {
                         Text("Tinydiarize (single mic)").tag(DiarizationMode.tinydiarize)
@@ -50,6 +63,9 @@ struct SettingsView: View {
             }
 
             Section("Output") {
+                Toggle("Detect student name for filename", isOn: $settings.detectStudentName)
+                    .help("Runs the transcript through Ollama gemma to find the student's name; falls back to the DeepSeek API if local detection fails.")
+
                 TextField("Output directory", text: $outputDir)
                 Button("Choose…") {
                     chooseOutputDirectory()
@@ -57,7 +73,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 560)
+        .frame(width: 480, height: 620)
         .onAppear {
             devices = AudioDeviceManager.inputDevices()
             outputDir = settings.outputDirectory

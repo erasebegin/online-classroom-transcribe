@@ -44,3 +44,23 @@ open DerivedData/Build/Products/Debug/MeetingRecorder.app
 - Output transcripts land in `~/Documents/MeetingTranscripts` by default (configurable).
 - The floating widget is draggable and non-focus-stealing; right-click it for settings.
 - Menu-bar icon turns red while recording.
+- **Auto-stop**: recording stops and transcription begins when the student (system-audio)
+  side is silent for 5 minutes (configurable in Settings).
+- **Safety backups**: the raw mic/system audio of the last 5 recordings is kept in
+  `~/Library/Application Support/MeetingRecorder/Recordings/` in case transcription fails.
+- **Student-name filenames**: with "Detect student name" enabled (default on), the app
+  runs the transcript through Ollama `gemma` to determine the student's name and names
+  the file `Transcript <date> <time> - <Name>.md`. If local detection fails, it falls
+  back to the DeepSeek chat API.
+
+### DeepSeek fallback key
+
+The app reads `DEEPSEEK_API_KEY` from the environment first. GUI apps launched from
+Finder/Dock don't inherit shell env vars, so a plaintext key file is also supported:
+
+```
+~/.config/meeting-recorder/deepseek_key   # one line: the key only
+```
+
+Create that file (no trailing newline) if you want the fallback to work when the app
+is launched outside a shell.

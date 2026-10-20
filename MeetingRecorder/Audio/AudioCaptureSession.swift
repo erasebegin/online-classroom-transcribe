@@ -22,6 +22,12 @@ final class AudioCaptureSession {
         mic.level
     }
 
+    /// Seconds of continuous silence on the student (system-audio) side, or nil
+    /// when system-audio capture is disabled.
+    var studentSilenceDuration: TimeInterval? {
+        system?.silenceDuration
+    }
+
     func start() throws {
         if let uid = settings.micDeviceUID {
             AudioDeviceManager.setDefaultInput(uid: uid)

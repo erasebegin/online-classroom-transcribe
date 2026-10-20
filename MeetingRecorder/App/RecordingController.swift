@@ -69,6 +69,7 @@ final class RecordingController: ObservableObject {
         let labels = settings.speakerLabels
         let includeTimestamps = settings.includeTimestamps
         let generateSummary = settings.generateSummary
+        let detectStudentName = settings.detectStudentName
         let outputDirectory = settings.outputDirectory
         let pipeline = TranscriptionPipeline()
 
@@ -77,9 +78,11 @@ final class RecordingController: ObservableObject {
             session.stop { result in
                 switch result {
                 case .failure(let error):
+                    RecordingBackupStore.shared.archive(workDir: session.workDir)
                     session.cleanup()
                     DispatchQueue.main.async { self.finish(error: error) }
                 case .success(let urls):
+                    RecordingBackupStore.shared.archive(workDir: session.workDir)
                     do {
                         let outputPath = try pipeline.run(
                             micURL: urls.micURL,
@@ -88,6 +91,7 @@ final class RecordingController: ObservableObject {
                             speakerLabels: labels,
                             includeTimestamps: includeTimestamps,
                             generateSummary: generateSummary,
+                            detectStudentName: detectStudentName,
                             outputDirectory: outputDirectory,
                             workDir: session.workDir,
                             progress: { value in
@@ -126,6 +130,7 @@ final class RecordingController: ObservableObject {
         let labels = settings.speakerLabels
         let includeTimestamps = settings.includeTimestamps
         let generateSummary = settings.generateSummary
+        let detectStudentName = settings.detectStudentName
         let outputDirectory = settings.outputDirectory
         let pipeline = TranscriptionPipeline()
 
@@ -138,6 +143,7 @@ final class RecordingController: ObservableObject {
                     speakerLabels: labels,
                     includeTimestamps: includeTimestamps,
                     generateSummary: generateSummary,
+                    detectStudentName: detectStudentName,
                     outputDirectory: outputDirectory,
                     progress: { value in
                         DispatchQueue.main.async { self.progress = value }
@@ -183,7 +189,22 @@ final class RecordingController: ObservableObject {
             guard let self, let session = self.session else { return }
             self.elapsed = session.elapsed
             self.micLevel = session.micLevel
+            self.checkStudentSilence()
         }
+    }
+
+    /// Auto-stops the recording once the student (system-audio) side has been
+    /// silent for the configured timeout.
+    private func checkStudentSilence() {
+        guard settings.autoStopOnStudentSilence,
+              let session,
+              let silence = session.studentSilenceDuration else { return }
+        let timeout = settings.studentSilenceTimeoutMinutes * 60
+        guard timeout > 0, silence >= timeout else { return }
+        let minutes = settings.studentSilenceTimeoutMinutes
+        log.info("Auto-stopping after \(minutes, privacy: .public) min of student silence")
+        statusMessage = "Students silent — stopping…"
+        stop()
     }
 
     private func startProcessingTimer() {
