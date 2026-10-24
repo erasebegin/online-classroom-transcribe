@@ -1,6 +1,8 @@
 import Foundation
+import os
 
 final class WhisperTranscriber {
+    private let log = Logger(subsystem: "com.meetingrecorder.app", category: "whisper")
     func transcribe(
         audioURL: URL,
         modelPath: String,
@@ -25,7 +27,7 @@ final class WhisperTranscriber {
             args.append("-tdrz")
         }
 
-        try ProcessRunner.runStreaming(ToolPaths.whisperCli, args) { line in
+        let result = try ProcessRunner.runStreaming(ToolPaths.whisperCli, args) { line in
             if let p = Self.parseProgressPercent(line) {
                 progress(p)
             }
@@ -33,8 +35,23 @@ final class WhisperTranscriber {
 
         let jsonURL = URL(fileURLWithPath: base + ".json")
         let data = try Data(contentsOf: jsonURL)
-        let output = try JSONDecoder().decode(WhisperOutput.self, from: data)
-        return output.transcription
+        guard !data.isEmpty else {
+            let tail = String(result.stderr.suffix(800))
+            log.error("whisper wrote an empty JSON file. stderr tail: \(tail, privacy: .public)")
+            throw NSError(
+                domain: "MeetingRecorder", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "Whisper produced no output — the recording may be empty or silent. Try recording again."]
+            )
+        }
+        do {
+            let output = try JSONDecoder().decode(WhisperOutput.self, from: data)
+            return output.transcription
+        } catch {
+            let preview = String(data: Data(data.prefix(500)), encoding: .utf8) ?? "<non-utf8>"
+            let tail = String(result.stderr.suffix(800))
+            log.error("whisper JSON decode failed: \(error.localizedDescription, privacy: .public). json preview: \(preview, privacy: .public). stderr tail: \(tail, privacy: .public)")
+            throw error
+        }
     }
 
     /// Parses `whisper_print_progress_callback: progress = 42%` → 0.42.
