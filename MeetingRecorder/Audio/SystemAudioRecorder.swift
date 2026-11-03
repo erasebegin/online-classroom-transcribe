@@ -18,6 +18,15 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         let reference = lastNonSilentDate ?? captureStartDate ?? Date()
         return max(0, Date().timeIntervalSince(reference))
     }
+
+    /// Seconds since capture start at which the last non-silent sample occurred,
+    /// or nil if no sound was captured yet (or capture is disabled).
+    var lastNonSilentSeconds: TimeInterval? {
+        silenceLock.lock()
+        defer { silenceLock.unlock() }
+        guard let last = lastNonSilentDate, let startDate = captureStartDate else { return nil }
+        return last.timeIntervalSince(startDate)
+    }
     private var captureStartDate: Date?
     private var lastNonSilentDate: Date?
     private let silenceLock = NSLock()
@@ -157,24 +166,30 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 self.writer = nil
             }
 
-            if let err {
-                completion(.failure(err))
-                return
-            }
-            guard let url else {
-                completion(.failure(NSError(domain: "MeetingRecorder", code: 3, userInfo: [NSLocalizedDescriptionKey: "System audio output not configured."])))
-                return
-            }
-            let fileExists = FileManager.default.fileExists(atPath: url.path)
-            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-            let size = (attrs?[.size] as? Int) ?? 0
-            if fileExists && size > 0 {
-                completion(.success(url))
+            // A stream may report didStopWithError (e.g. "Failed to find any
+            // displays or windows to capture") even when audio was captured and
+            // the WAV is complete. Prefer a usable file over a spurious stop
+            // error so a whole recording isn't thrown away at the last moment.
+            var finalError: Error? = err
+            if let url {
+                let fileExists = FileManager.default.fileExists(atPath: url.path)
+                let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+                let size = (attrs?[.size] as? Int) ?? 0
+                if fileExists && size > 0 {
+                    completion(.success(url))
+                    return
+                }
             } else {
-                // No system audio captured (nothing playing, or permission absent).
-                // Not an error — caller falls back to mic-only transcription.
-                completion(.success(nil))
+                finalError = NSError(domain: "MeetingRecorder", code: 3, userInfo: [NSLocalizedDescriptionKey: "System audio output not configured."])
             }
+
+            if let finalError {
+                completion(.failure(finalError))
+                return
+            }
+            // No system audio captured (nothing playing, or permission absent).
+            // Not an error — caller falls back to mic-only transcription.
+            completion(.success(nil))
         }
     }
 }

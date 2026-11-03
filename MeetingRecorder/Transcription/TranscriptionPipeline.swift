@@ -7,6 +7,7 @@ final class TranscriptionPipeline {
     func run(
         micURL: URL,
         systemURL: URL?,
+        micTrimEndSeconds: TimeInterval? = nil,
         whisperModel: WhisperModelChoice,
         speakerLabels: [String],
         includeTimestamps: Bool,
@@ -22,16 +23,29 @@ final class TranscriptionPipeline {
         let modelPath = useStereo ? whisperModel.modelPath.path : WhisperModelChoice.tinydiarize.modelPath.path
         log.info("pipeline start: useStereo=\(useStereo, privacy: .public) model=\((modelPath as NSString).lastPathComponent, privacy: .public)")
 
-        // 1. Normalize mic to 16 kHz mono
+        // 1. Normalize mic to 16 kHz mono (optionally trimmed to student silence).
         let micMono = workDir.appendingPathComponent("mic_mono.wav")
-        try normalizeToMono16k(input: micURL, output: micMono)
+        if let trimEnd = micTrimEndSeconds, trimEnd > 0, useStereo {
+            // Keep the last student sound + a short grace period; drop trailing
+            // teacher audio that came after the student went quiet.
+            try trimAndNormalizeMic(input: micURL, endSeconds: trimEnd + 1.0, output: micMono)
+            log.info("pipeline: mic trimmed to \(trimEnd + 1.0, privacy: .public)s")
+        } else {
+            try normalizeToMono16k(input: micURL, output: micMono)
+        }
         log.info("pipeline: mic normalized")
 
         // 2. Prepare whisper input
         let whisperInput: URL
         if useStereo, let systemURL {
             let systemMono = workDir.appendingPathComponent("system_mono.wav")
-            try normalizeToMono16k(input: systemURL, output: systemMono)
+            if let trimEnd = micTrimEndSeconds, trimEnd > 0 {
+                // Trim the system channel to the same cutoff as the mic so the
+                // stereo merge stays aligned.
+                try trimAndNormalizeMic(input: systemURL, endSeconds: trimEnd + 1.0, output: systemMono)
+            } else {
+                try normalizeToMono16k(input: systemURL, output: systemMono)
+            }
             let stereo = workDir.appendingPathComponent("stereo.wav")
             try merge(left: systemMono, right: micMono, to: stereo)
             whisperInput = stereo
@@ -154,6 +168,17 @@ final class TranscriptionPipeline {
     private func normalizeToMono16k(input: URL, output: URL) throws {
         try ProcessRunner.run(ToolPaths.ffmpeg, [
             "-y", "-i", input.path,
+            "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
+            output.path
+        ])
+    }
+
+    /// Trims the mic to `endSeconds` then normalizes to 16 kHz mono. Used when the
+    /// recording was cut off by student silence: trailing teacher audio is dropped.
+    private func trimAndNormalizeMic(input: URL, endSeconds: TimeInterval, output: URL) throws {
+        try ProcessRunner.run(ToolPaths.ffmpeg, [
+            "-y", "-i", input.path,
+            "-t", String(format: "%.3f", endSeconds),
             "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
             output.path
         ])

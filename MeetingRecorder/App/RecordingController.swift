@@ -24,6 +24,10 @@ final class RecordingController: ObservableObject {
     private var session: AudioCaptureSession?
     private var timer: Timer?
     private var processingTimer: Timer?
+    /// When non-nil, mic audio past this many seconds (since capture start) should
+    /// be trimmed before transcription. Set when auto-stop fires on student silence:
+    /// anything the teacher says after the student went quiet is cut.
+    private var micTrimEndSeconds: TimeInterval?
 
     var isRecording: Bool { state == .recording }
 
@@ -33,6 +37,7 @@ final class RecordingController: ObservableObject {
         guard state == .idle else { return }
         state = .starting
         statusMessage = "Starting…"
+        micTrimEndSeconds = nil
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
@@ -71,6 +76,7 @@ final class RecordingController: ObservableObject {
         let generateSummary = settings.generateSummary
         let detectStudentName = settings.detectStudentName
         let outputDirectory = settings.outputDirectory
+        let trimEnd = micTrimEndSeconds
         let pipeline = TranscriptionPipeline()
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -87,6 +93,7 @@ final class RecordingController: ObservableObject {
                         let outputPath = try pipeline.run(
                             micURL: urls.micURL,
                             systemURL: urls.systemURL,
+                            micTrimEndSeconds: trimEnd,
                             whisperModel: whisperModel,
                             speakerLabels: labels,
                             includeTimestamps: includeTimestamps,
@@ -204,6 +211,8 @@ final class RecordingController: ObservableObject {
         let minutes = settings.studentSilenceTimeoutMinutes
         log.info("Auto-stopping after \(minutes, privacy: .public) min of student silence")
         statusMessage = "Students silent — stopping…"
+        // Trim anything the teacher said after the student went quiet.
+        micTrimEndSeconds = session.studentLastSoundSeconds
         stop()
     }
 
