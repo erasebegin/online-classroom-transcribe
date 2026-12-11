@@ -241,6 +241,7 @@ final class RecordingController: ObservableObject {
                     guard generation == self.clipGeneration else { return }
                     self.clipTranscribing = false
                     self.latestClip = clip
+                    self.pruneClips()
                 }
             } catch is EmptyRecordingError {
                 try? FileManager.default.removeItem(at: workDir)
@@ -266,6 +267,11 @@ final class RecordingController: ObservableObject {
         clipStartSeconds = nil
         latestClip = nil
         clipGeneration += 1
+    }
+
+    /// Deletes student-clip files past the configured retention age.
+    func pruneClips() {
+        ClipCleanup.prune(directory: settings.outputDirectory, retentionDays: settings.clipRetentionDays)
     }
 
     // MARK: - Completion

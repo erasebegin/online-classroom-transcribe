@@ -48,8 +48,9 @@ open DerivedData/Build/Products/Debug/OnlineClassTranscriber.app
 - **Student clips**: while recording, tap the flag button in the widget to mark a
   clip start, tap again to mark the end. The student side of that window is
   transcribed live (while recording continues) and shown in a popup; it is also
-  saved as `Clip <date>.md` in the output directory. In single-mic mode the mic
-  window is transcribed instead.
+  saved as `Clip <date>.md` directly in the output directory. Clips are deleted
+  automatically after the retention period set in Settings (default 7 days; 0 keeps
+  them forever). In single-mic mode the mic window is transcribed instead.
 - Menu-bar icon turns red while recording.
 - **Auto-stop**: recording stops and transcription begins when the student (system-audio)
   side is silent for 5 minutes (configurable in Settings).

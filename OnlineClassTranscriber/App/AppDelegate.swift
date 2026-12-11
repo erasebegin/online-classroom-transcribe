@@ -13,12 +13,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var clipWindow: NSWindow?
     private let clipModel = ClipPopupModel()
+    private var clipCleanupTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller = RecordingController()
         setupStatusItem()
         setupFloatingPanel()
+        controller.pruneClips()
+        clipCleanupTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            self?.controller.pruneClips()
+        }
 
         controller.$state
             .receive(on: RunLoop.main)
@@ -182,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.title = "Online Class Transcriber Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
-            window.setContentSize(NSSize(width: 480, height: 620))
+            window.setContentSize(NSSize(width: 480, height: 680))
             window.center()
             settingsWindow = window
         }

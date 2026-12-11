@@ -71,9 +71,20 @@ struct SettingsView: View {
                     chooseOutputDirectory()
                 }
             }
+
+            Section("Student clips") {
+                HStack {
+                    Text("Keep clips for")
+                    Spacer()
+                    TextField("Days", value: $settings.clipRetentionDays, format: .number)
+                        .frame(width: 60)
+                    Text("days")
+                }
+                .help("Student-clip files older than this are deleted automatically. Set 0 to keep them forever. Clips are saved directly in the output directory.")
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 620)
+        .frame(width: 480, height: 680)
         .onAppear {
             devices = AudioDeviceManager.inputDevices()
             outputDir = settings.outputDirectory

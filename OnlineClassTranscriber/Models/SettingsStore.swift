@@ -80,6 +80,9 @@ final class SettingsStore: ObservableObject {
     @Published var studentSilenceTimeoutMinutes: Double {
         didSet { defaults.set(studentSilenceTimeoutMinutes, forKey: "studentSilenceTimeoutMinutes") }
     }
+    @Published var clipRetentionDays: Int {
+        didSet { defaults.set(clipRetentionDays, forKey: "clipRetentionDays") }
+    }
 
     init() {
         self.micDeviceUID = defaults.string(forKey: "micDeviceUID") ?? AudioDeviceManager.builtInMicUID()
@@ -94,6 +97,7 @@ final class SettingsStore: ObservableObject {
         self.includeTimestamps = defaults.object(forKey: "includeTimestamps") as? Bool ?? true
         self.autoStopOnStudentSilence = defaults.object(forKey: "autoStopOnStudentSilence") as? Bool ?? true
         self.studentSilenceTimeoutMinutes = defaults.object(forKey: "studentSilenceTimeoutMinutes") as? Double ?? 5
+        self.clipRetentionDays = defaults.object(forKey: "clipRetentionDays") as? Int ?? 7
     }
 
     static var defaultOutputDirectory: String {
