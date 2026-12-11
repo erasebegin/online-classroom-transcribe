@@ -2,7 +2,7 @@ import Foundation
 import os
 
 final class WhisperTranscriber {
-    private let log = Logger(subsystem: "com.meetingrecorder.app", category: "whisper")
+    private let log = Logger(subsystem: "com.onlineclasstranscriber.app", category: "whisper")
 
     /// Transcribe an already-prepared 16 kHz WAV into structured segments.
     ///
@@ -21,7 +21,7 @@ final class WhisperTranscriber {
         workDir: URL,
         progress: @escaping (Double) -> Void
     ) throws -> [WhisperSegment] {
-        var lastError: Error = NSError(domain: "MeetingRecorder", code: 0, userInfo: [NSLocalizedDescriptionKey: "Whisper produced no output."])
+        var lastError: Error = NSError(domain: "OnlineClassTranscriber", code: 0, userInfo: [NSLocalizedDescriptionKey: "Whisper produced no output."])
 
         let base = workDir.appendingPathComponent("transcript").path
 
@@ -37,7 +37,12 @@ final class WhisperTranscriber {
             // Retry the same model once before moving to a smaller one.
             for attempt in 0..<2 {
                 do {
-                    try runOnce(audioURL: audioURL, modelPath: model, mode: mode, language: language, base: base, progress: progress)
+                    let flags: [String]
+                    switch mode {
+                    case .stereo: flags = ["-di"]
+                    case .tinydiarize: flags = ["-tdrz"]
+                    }
+                    try runOnce(audioURL: audioURL, modelPath: model, diarizeFlags: flags, language: language, base: base, progress: progress)
                     return try decodeJSON(at: URL(fileURLWithPath: base + ".json"))
                 } catch let e as ProcessError {
                     lastError = e
@@ -55,12 +60,111 @@ final class WhisperTranscriber {
         throw lastError
     }
 
+    /// Transcribes the system (left) and mic (right) channels independently and
+    /// merges the results by timestamp.
+    ///
+    /// whisper.cpp's `-di` flag does NOT transcribe each channel separately — it
+    /// transcribes the mono downmix (both channels summed) and only labels each
+    /// segment by which channel is louder (energy). With a quiet remote speaker
+    /// (the student) that drops or mislabels their speech, so we run each channel
+    /// through whisper on its own and tag it explicitly.
+    func transcribeStereoSplit(
+        systemURL: URL,
+        micURL: URL,
+        modelPath: String,
+        language: String,
+        workDir: URL,
+        progress: @escaping (Double) -> Void
+    ) throws -> [WhisperSegment] {
+        let systemSegs = try transcribeMonoChannel(
+            audioURL: systemURL,
+            modelPath: modelPath,
+            language: language,
+            base: workDir.appendingPathComponent("transcript_system").path,
+            speaker: "0",
+            progress: { p in progress(p * 0.5) }
+        )
+        let micSegs = try transcribeMonoChannel(
+            audioURL: micURL,
+            modelPath: modelPath,
+            language: language,
+            base: workDir.appendingPathComponent("transcript_mic").path,
+            speaker: "1",
+            progress: { p in progress(0.5 + p * 0.5) }
+        )
+        var merged = systemSegs + micSegs
+        merged.sort { ($0.offsets?.from ?? Int.max) < ($1.offsets?.from ?? Int.max) }
+        return merged
+    }
+
+    /// Transcribes a single mono channel with no diarization flags. Used for
+    /// student clips, where the speaker is already known and we just want the
+    /// words. Every segment is tagged speaker "0" (unused by clip formatting).
+    func transcribeMono(
+        audioURL: URL,
+        modelPath: String,
+        language: String,
+        workDir: URL,
+        progress: @escaping (Double) -> Void
+    ) throws -> [WhisperSegment] {
+        try transcribeMonoChannel(
+            audioURL: audioURL,
+            modelPath: modelPath,
+            language: language,
+            base: workDir.appendingPathComponent("transcript_clip").path,
+            speaker: "0",
+            progress: progress
+        )
+    }
+
+    /// Runs whisper on a single mono channel (no diarization flags) with the same
+    /// retry + model-fallback strategy as `transcribe`, tagging every segment
+    /// with the given speaker id ("0" = left/system, "1" = right/mic).
+    private func transcribeMonoChannel(
+        audioURL: URL,
+        modelPath: String,
+        language: String,
+        base: String,
+        speaker: String,
+        progress: @escaping (Double) -> Void
+    ) throws -> [WhisperSegment] {
+        var lastError: Error = NSError(domain: "OnlineClassTranscriber", code: 0, userInfo: [NSLocalizedDescriptionKey: "Whisper produced no output."])
+
+        var candidates: [String] = [modelPath]
+        if let fallback = Self.fallbackModelPath(for: modelPath) {
+            candidates.append(fallback)
+        }
+
+        for model in candidates {
+            for attempt in 0..<2 {
+                do {
+                    try runOnce(audioURL: audioURL, modelPath: model, diarizeFlags: [], language: language, base: base, progress: progress)
+                    let decoded = try decodeJSON(at: URL(fileURLWithPath: base + ".json"))
+                    return decoded.map { seg in
+                        var s = seg
+                        s.speaker = speaker
+                        return s
+                    }
+                } catch let e as ProcessError {
+                    lastError = e
+                    log.error("whisper mono run failed (model=\((model as NSString).lastPathComponent, privacy: .public), attempt=\(attempt)): \(e.localizedDescription, privacy: .public)")
+                } catch let e where Self.isDecodeFailure(e) {
+                    lastError = e
+                    log.error("whisper mono decode failed (model=\((model as NSString).lastPathComponent, privacy: .public), attempt=\(attempt)): \(e.localizedDescription, privacy: .public)")
+                } catch {
+                    throw error
+                }
+            }
+        }
+        throw lastError
+    }
+
     // MARK: - Single run
 
     private func runOnce(
         audioURL: URL,
         modelPath: String,
-        mode: DiarizationMode,
+        diarizeFlags: [String],
         language: String,
         base: String,
         progress: @escaping (Double) -> Void
@@ -74,12 +178,7 @@ final class WhisperTranscriber {
             "-ojf",
             "-of", base
         ]
-        switch mode {
-        case .stereo:
-            args.append("-di")
-        case .tinydiarize:
-            args.append("-tdrz")
-        }
+        args.append(contentsOf: diarizeFlags)
 
         let result = try ProcessRunner.runStreaming(ToolPaths.whisperCli, args) { line in
             if let p = Self.parseProgressPercent(line) {
@@ -94,7 +193,7 @@ final class WhisperTranscriber {
             let tail = String(result.stderr.suffix(800))
             log.error("whisper wrote an empty JSON file. stderr tail: \(tail, privacy: .public)")
             throw NSError(
-                domain: "MeetingRecorder", code: 5,
+                domain: "OnlineClassTranscriber", code: 5,
                 userInfo: [NSLocalizedDescriptionKey: "Whisper produced no output — the recording may be empty or silent. Try recording again."]
             )
         }
@@ -106,7 +205,7 @@ final class WhisperTranscriber {
     private func decodeJSON(at url: URL) throws -> [WhisperSegment] {
         let data = try Data(contentsOf: url)
         guard !data.isEmpty else {
-            throw NSError(domain: "MeetingRecorder", code: 5, userInfo: [NSLocalizedDescriptionKey: "Whisper produced an empty JSON file."])
+            throw NSError(domain: "OnlineClassTranscriber", code: 5, userInfo: [NSLocalizedDescriptionKey: "Whisper produced an empty JSON file."])
         }
         do {
             let output = try JSONDecoder().decode(WhisperOutput.self, from: data)
@@ -146,7 +245,7 @@ final class WhisperTranscriber {
     private static func isDecodeFailure(_ error: Error) -> Bool {
         if error is DecodingError { return true }
         let e = error as NSError
-        if e.domain == "MeetingRecorder" && e.code == 5 { return true }
+        if e.domain == "OnlineClassTranscriber" && e.code == 5 { return true }
         // CocoaError wrap of a decode failure
         if e.domain == NSCocoaErrorDomain && e.code == 3840 { return true }
         return false

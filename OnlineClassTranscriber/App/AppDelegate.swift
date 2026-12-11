@@ -4,13 +4,15 @@ import Combine
 import os
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let log = Logger(subsystem: "com.meetingrecorder.app", category: "ui")
+    private let log = Logger(subsystem: "com.onlineclasstranscriber.app", category: "ui")
     private var statusItem: NSStatusItem!
     private var statusMenu: NSMenu!
     private var toggleMenuItem: NSMenuItem?
     private var controller: RecordingController!
     private var floatingPanel: NSPanel?
     private var settingsWindow: NSWindow?
+    private var clipWindow: NSWindow?
+    private let clipModel = ClipPopupModel()
     private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -28,6 +30,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let self {
                     self.log.info("state=\(String(describing: self.controller.state)) panelVisible=\(panel?.isVisible ?? false)")
                 }
+            }
+            .store(in: &cancellables)
+
+        controller.$latestClip
+            .receive(on: RunLoop.main)
+            .compactMap { $0 }
+            .sink { [weak self] clip in
+                self?.showClip(clip)
             }
             .store(in: &cancellables)
     }
@@ -76,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        let quit = NSMenuItem(title: "Quit Meeting Recorder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit Online Class Transcriber", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
 
         return menu
@@ -104,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static func icon(isRecording: Bool) -> NSImage? {
         let name = isRecording ? "record.circle.fill" : "record.circle"
-        return NSImage(systemSymbolName: name, accessibilityDescription: "Meeting Recorder")
+        return NSImage(systemSymbolName: name, accessibilityDescription: "Online Class Transcriber")
     }
 
     // MARK: - Floating widget
@@ -169,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let view = SettingsView(settings: controller.settings)
             let hosting = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: hosting)
-            window.title = "Meeting Recorder Settings"
+            window.title = "Online Class Transcriber Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 480, height: 620))
@@ -177,6 +187,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow = window
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: - Student clip popup
+
+    private func showClip(_ clip: StudentClip) {
+        clipModel.clip = clip
+        if clipWindow == nil {
+            let view = ClipPopupView(model: clipModel, onClose: { [weak self] in
+                self?.clipWindow?.orderOut(nil)
+            })
+            let hosting = NSHostingController(rootView: view)
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "Student clip"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.level = .floating
+            window.setContentSize(NSSize(width: 440, height: 320))
+            clipWindow = window
+        }
+        clipWindow?.center()
+        clipWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 

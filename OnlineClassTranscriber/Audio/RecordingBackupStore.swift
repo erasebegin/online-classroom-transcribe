@@ -5,18 +5,21 @@ import os
 /// transcript can be regenerated if transcription or post-processing fails.
 final class RecordingBackupStore {
     static let shared = RecordingBackupStore()
-    private let log = Logger(subsystem: "com.meetingrecorder.app", category: "backup")
+    private let log = Logger(subsystem: "com.onlineclasstranscriber.app", category: "backup")
     private let maxRecordings = 5
 
     var backupRoot: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return support.appendingPathComponent("MeetingRecorder/Recordings", isDirectory: true)
+        return support.appendingPathComponent("OnlineClassTranscriber/Recordings", isDirectory: true)
     }
 
     /// Copies raw `mic.wav` / `system.wav` from a finished capture into a
     /// timestamped folder, then prunes so only the last `maxRecordings` remain.
-    func archive(workDir: URL) {
+    /// Returns the created folder so the caller can trash it if the recording
+    /// turns out to be empty.
+    @discardableResult
+    func archive(workDir: URL) -> URL? {
         let fm = FileManager.default
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HHmmss"
@@ -41,10 +44,11 @@ final class RecordingBackupStore {
             log.info("archived recording to \(folder.path, privacy: .public)")
         } catch {
             log.error("archive failed: \(error.localizedDescription, privacy: .public)")
-            return
+            return nil
         }
 
         prune()
+        return folder
     }
 
     private func prune() {

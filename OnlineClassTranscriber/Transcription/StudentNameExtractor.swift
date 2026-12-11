@@ -5,7 +5,7 @@ import os
 /// filename. Tries the local Ollama `gemma` model first (private, offline), and
 /// falls back to the DeepSeek chat API only when local extraction fails.
 final class StudentNameExtractor {
-    private let log = Logger(subsystem: "com.meetingrecorder.app", category: "name-extract")
+    private let log = Logger(subsystem: "com.onlineclasstranscriber.app", category: "name-extract")
     private let ollamaModel = "gemma"
     private let deepseekModel = "deepseek-chat"
     private let deepseekEndpoint = URL(string: "https://api.deepseek.com/chat/completions")!
@@ -81,7 +81,7 @@ final class StudentNameExtractor {
         // GUI apps launched from Finder/Dock don't inherit shell env vars, so
         // allow a plaintext key file as a fallback.
         let keyFile = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/meeting-recorder/deepseek_key")
+            .appendingPathComponent(".config/online-class-transcriber/deepseek_key")
         if let key = try? String(contentsOf: keyFile, encoding: .utf8) {
             let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { return trimmed }

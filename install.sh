@@ -4,15 +4,15 @@ set -e
 cd "$(dirname "$0")"
 
 xcodegen generate
-xcodebuild -project MeetingRecorder.xcodeproj -scheme MeetingRecorder \
+xcodebuild -project OnlineClassTranscriber.xcodeproj -scheme OnlineClassTranscriber \
   -configuration Release -derivedDataPath DerivedData build
 
-SRC="DerivedData/Build/Products/Release/MeetingRecorder.app"
+SRC="DerivedData/Build/Products/Release/OnlineClassTranscriber.app"
 if [ -w /Applications ]; then
-  DEST="/Applications/MeetingRecorder.app"
+  DEST="/Applications/OnlineClassTranscriber.app"
 else
   mkdir -p "$HOME/Applications"
-  DEST="$HOME/Applications/MeetingRecorder.app"
+  DEST="$HOME/Applications/OnlineClassTranscriber.app"
 fi
 
 rm -rf "$DEST"

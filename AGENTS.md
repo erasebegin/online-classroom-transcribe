@@ -1,4 +1,4 @@
-# AGENTS.md — Meeting Recorder
+# AGENTS.md — Online Class Transcriber
 
 A native macOS menu-bar app that records a meeting/class (system audio + microphone),
 transcribes it with speaker diarization, and formats the result into a readable
@@ -99,18 +99,42 @@ voice separation and non-overlapping speech.
 
 ## 5. Transcription + diarization details
 
-### 5.1 Stereo split (online)
+### 5.1 Stereo split (online) — per-channel transcription
+
+**Do NOT use whisper.cpp's `-di` flag.** Despite its name, `-di` does NOT
+separate the left/right channels. It transcribes the *mono downmix* (both
+channels summed) and only labels each segment by which channel is *louder*
+(energy). With a quiet remote speaker (the student) that drops or mislabels
+their speech into the teacher section.
+
+Instead, transcribe each channel independently, then merge by timestamp:
+
 ```
+# system audio (remote participants) → "Student" side
 /opt/homebrew/bin/whisper-cli \
   -m ~/models/whisper/ggml-medium.bin \
-  -di \
-  -f /path/to/stereo.wav \
+  -f /path/to/system_mono.wav \
   -l en \
-  -oj -ojf -otxt \
-  -of /path/to/output_base
+  -ojf \
+  -of /path/to/system_out
+
+# mic (teacher) → "Teacher" side
+/opt/homebrew/bin/whisper-cli \
+  -m ~/models/whisper/ggml-medium.bin \
+  -f /path/to/mic_mono.wav \
+  -l en \
+  -ojf \
+  -of /path/to/mic_out
 ```
-- `-di` = stereo diarization (left channel = speaker A, right = speaker B).
-- `-oj` produces JSON with per-segment timestamps; parse `transcription[]`.
+- Tag system-channel segments `speaker = "0"` (→ Student), mic segments
+  `speaker = "1"` (→ Teacher), merge both lists, sort by `offsets.from`.
+- `-ojf` produces full JSON with per-segment timestamps; parse `transcription[]`.
+- Cost: two whisper passes instead of one (≈2× transcription time), but it is
+  the only correct way to split two speakers across stereo channels.
+
+> Note: media the teacher plays (videos, audio files) also comes through system
+> audio, so it will appear in the Student section. This is inherent to the
+> channel-split design (student side = everything on the system channel).
 
 ### 5.2 Tinydiarize (in-person)
 ```
@@ -184,7 +208,7 @@ ollama run gemma "Summarize this class transcript and list action items: <transc
 2. Microphone capture (AVAudioEngine) → 16 kHz mono WAV.
 3. System-audio capture (ScreenCaptureKit) + stereo mixing with mic.
 4. Floating record widget (state + elapsed time).
-5. whisper.cpp integration: stereo `-di` transcription → Markdown output.
+5. whisper.cpp integration: per-channel stereo transcription → Markdown output.
 6. Settings panel + persistence (UserDefaults).
 7. Tinydiarize fallback for single-mic mode.
 8. (Optional) Ollama summary step.
@@ -203,6 +227,10 @@ formatting logic. **Port its logic to Swift; do not shell out to this script.**
 
 ## 10. Notes / gotchas
 
+- **`whisper-cli -di` is misleading** — it does NOT split stereo channels. It
+  transcribes the mono downmix and labels segments by channel *energy*, which
+  drops/mislabels the quieter channel. Use per-channel transcription instead
+  (see §5.1).
 - whisper.cpp's `speaker_turn_next` JSON field is unreliable in the installed
   build — parse `_TT_` tokens instead (see §5.2).
 - `whisper-cli` only reads WAV; always convert via ffmpeg first.

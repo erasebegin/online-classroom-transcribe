@@ -6,10 +6,20 @@ import ScreenCaptureKit
 final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var stream: SCStream?
     private var writer: Float32WAVWriter?
-    private let queue = DispatchQueue(label: "com.meetingrecorder.systemaudio")
+    private let queue = DispatchQueue(label: "com.onlineclasstranscriber.systemaudio")
     private var outputURL: URL?
     private var stopped = false
     private var startError: Error?
+
+    /// Seconds since the first system-audio sample (or 0 if none yet). Unlike
+    /// `captureStartDate` (set before async setup), this aligns clip marks with
+    /// sample offsets in the live file.
+    func clipElapsed() -> TimeInterval {
+        silenceLock.lock()
+        defer { silenceLock.unlock() }
+        guard let first = firstSampleDate else { return 0 }
+        return Date().timeIntervalSince(first)
+    }
 
     /// Seconds since the last non-silent system-audio sample (from capture start if never).
     var silenceDuration: TimeInterval {
@@ -29,6 +39,7 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
     private var captureStartDate: Date?
     private var lastNonSilentDate: Date?
+    private var firstSampleDate: Date?
     private let silenceLock = NSLock()
     /// RMS amplitude below which a system-audio buffer counts as silence.
     private let silenceThreshold: Float = 0.004
@@ -60,7 +71,7 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let display = content.displays.first else {
-            throw NSError(domain: "MeetingRecorder", code: 1, userInfo: [
+            throw NSError(domain: "OnlineClassTranscriber", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "No display available for system audio capture."
             ])
         }
@@ -95,6 +106,11 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 sampleRate: asbd.mSampleRate,
                 channels: Int(asbd.mChannelsPerFrame)
             )
+            silenceLock.lock()
+            if firstSampleDate == nil {
+                firstSampleDate = Date()
+            }
+            silenceLock.unlock()
         }
 
         guard let writer,
@@ -111,6 +127,27 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         startError = error
+    }
+
+    /// Extracts a time window `[startSeconds, endSeconds)` of the live system
+    /// audio into a standalone WAV. Serialized with sample writes on the sample
+    /// queue so the read sees a consistent prefix.
+    func extract(startSeconds: Double, endSeconds: Double, to url: URL) throws {
+        var capturedError: Error?
+        queue.sync {
+            guard let writer = self.writer else {
+                capturedError = NSError(domain: "OnlineClassTranscriber", code: 4, userInfo: [
+                    NSLocalizedDescriptionKey: "No system audio captured yet."
+                ])
+                return
+            }
+            do {
+                try writer.extract(startSeconds: startSeconds, endSeconds: endSeconds, to: url)
+            } catch {
+                capturedError = error
+            }
+        }
+        if let capturedError { throw capturedError }
     }
 
     // MARK: - Conversion
@@ -180,7 +217,7 @@ final class SystemAudioRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
                     return
                 }
             } else {
-                finalError = NSError(domain: "MeetingRecorder", code: 3, userInfo: [NSLocalizedDescriptionKey: "System audio output not configured."])
+                finalError = NSError(domain: "OnlineClassTranscriber", code: 3, userInfo: [NSLocalizedDescriptionKey: "System audio output not configured."])
             }
 
             if let finalError {

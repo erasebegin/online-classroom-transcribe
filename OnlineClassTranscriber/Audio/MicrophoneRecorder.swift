@@ -7,6 +7,10 @@ final class MicrophoneRecorder {
     private var startDate = Date()
     private let levelLock = NSLock()
     private var _level: Float = 0
+    /// Serializes `append` (audio tap thread) with `extract`/`stop`.
+    private let writerLock = NSLock()
+    /// Set when the first sample is written, so clip marks map to sample offsets.
+    private var firstSampleDate: Date?
 
     /// Peak amplitude (0...1) of the most recent input buffer.
     var level: Float {
@@ -21,6 +25,9 @@ final class MicrophoneRecorder {
 
     func start(to url: URL) throws {
         startDate = Date()
+        writerLock.lock()
+        firstSampleDate = nil
+        writerLock.unlock()
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
 
@@ -34,7 +41,12 @@ final class MicrophoneRecorder {
         input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
             guard let self else { return }
             if let samples = buffer.interleavedFloatArray() {
+                self.writerLock.lock()
+                if self.firstSampleDate == nil {
+                    self.firstSampleDate = Date()
+                }
                 self.writer?.append(samples: samples)
+                self.writerLock.unlock()
             }
             self.updateLevel(buffer)
         }
@@ -47,13 +59,37 @@ final class MicrophoneRecorder {
         Date().timeIntervalSince(startDate)
     }
 
+    /// Seconds since the first mic sample (0 if none yet). Aligns clip marks
+    /// with sample offsets in the live file.
+    func clipElapsed() -> TimeInterval {
+        writerLock.lock()
+        defer { writerLock.unlock() }
+        guard let first = firstSampleDate else { return 0 }
+        return Date().timeIntervalSince(first)
+    }
+
     func stop() {
         if engine.isRunning {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
         }
+        writerLock.lock()
         writer?.close()
         writer = nil
+        writerLock.unlock()
+    }
+
+    /// Extracts a time window `[startSeconds, endSeconds)` of the live mic audio
+    /// into a standalone WAV. Serialized with sample writes so the read is safe.
+    func extract(startSeconds: Double, endSeconds: Double, to url: URL) throws {
+        writerLock.lock()
+        defer { writerLock.unlock() }
+        guard let writer else {
+            throw NSError(domain: "OnlineClassTranscriber", code: 4, userInfo: [
+                NSLocalizedDescriptionKey: "No microphone audio captured yet."
+            ])
+        }
+        try writer.extract(startSeconds: startSeconds, endSeconds: endSeconds, to: url)
     }
 
     private func updateLevel(_ buffer: AVAudioPCMBuffer) {

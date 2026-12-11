@@ -1,4 +1,4 @@
-# Meeting Recorder
+# Online Class Transcriber
 
 Native macOS menu-bar app for recording online classes (system audio + microphone),
 transcribing with speaker diarization, and formatting a readable Markdown transcript.
@@ -9,11 +9,11 @@ Requires Xcode + [xcodegen](https://github.com/yonaskolb/XcodeGen) (both present
 
 ```bash
 xcodegen generate
-xcodebuild -project MeetingRecorder.xcodeproj -scheme MeetingRecorder \
+xcodebuild -project OnlineClassTranscriber.xcodeproj -scheme OnlineClassTranscriber \
   -configuration Debug -derivedDataPath DerivedData build
 
 # run
-open DerivedData/Build/Products/Debug/MeetingRecorder.app
+open DerivedData/Build/Products/Debug/OnlineClassTranscriber.app
 ```
 
 ## Dependencies (installed, see AGENTS.md)
@@ -43,11 +43,18 @@ open DerivedData/Build/Products/Debug/MeetingRecorder.app
 
 - Output transcripts land in `~/Documents/MeetingTranscripts` by default (configurable).
 - The floating widget is draggable and non-focus-stealing; right-click it for settings.
+- **Drag & drop**: drop an audio or video file (mp3, m4a, wav, mp4, mov, …) onto the
+  widget to transcribe it without recording. The audio track is extracted via ffmpeg.
+- **Student clips**: while recording, tap the flag button in the widget to mark a
+  clip start, tap again to mark the end. The student side of that window is
+  transcribed live (while recording continues) and shown in a popup; it is also
+  saved as `Clip <date>.md` in the output directory. In single-mic mode the mic
+  window is transcribed instead.
 - Menu-bar icon turns red while recording.
 - **Auto-stop**: recording stops and transcription begins when the student (system-audio)
   side is silent for 5 minutes (configurable in Settings).
 - **Safety backups**: the raw mic/system audio of the last 5 recordings is kept in
-  `~/Library/Application Support/MeetingRecorder/Recordings/` in case transcription fails.
+  `~/Library/Application Support/OnlineClassTranscriber/Recordings/` in case transcription fails.
 - **Student-name filenames**: with "Detect student name" enabled (default on), the app
   runs the transcript through Ollama `gemma` to determine the student's name and names
   the file `Transcript <date> <time> - <Name>.md`. If local detection fails, it falls
@@ -59,7 +66,7 @@ The app reads `DEEPSEEK_API_KEY` from the environment first. GUI apps launched f
 Finder/Dock don't inherit shell env vars, so a plaintext key file is also supported:
 
 ```
-~/.config/meeting-recorder/deepseek_key   # one line: the key only
+~/.config/online-class-transcriber/deepseek_key   # one line: the key only
 ```
 
 Create that file (no trailing newline) if you want the fallback to work when the app

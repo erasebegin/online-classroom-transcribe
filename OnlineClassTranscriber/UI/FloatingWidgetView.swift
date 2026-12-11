@@ -18,6 +18,7 @@ struct FloatingWidgetView: View {
                     Text(Self.timeString(controller.elapsed))
                         .font(.system(.body, design: .monospaced).weight(.medium))
                     levelMeter
+                    clipControl
                     stopButton
                 } else if isProcessing {
                     Text("Transcribing…")
@@ -68,9 +69,31 @@ struct FloatingWidgetView: View {
         }
         .contextMenu {
             Button("Settings…") { onSettings() }
-            Button("Quit Meeting Recorder") { NSApp.terminate(nil) }
+            Button("Quit Online Class Transcriber") { NSApp.terminate(nil) }
         }
-        .help("Click to record · Drop an audio file (mp3, m4a, wav…) to transcribe it")
+        .help("Click to record · Drop an audio or video file (mp3, m4a, wav, mp4, mov…) to transcribe it")
+    }
+
+    private var clipControl: some View {
+        if controller.clipTranscribing {
+            return AnyView(
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 20, height: 20)
+                    .help("Transcribing clip…")
+            )
+        }
+        let marking = controller.clipMarking
+        return AnyView(
+            Button(action: { controller.toggleClipMark() }) {
+                Image(systemName: marking ? "flag.fill" : "flag")
+                    .foregroundColor(marking ? .orange : .white)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(marking ? Color.orange.opacity(0.35) : Color.secondary.opacity(0.35)))
+            }
+            .buttonStyle(.plain)
+            .help(marking ? "Mark clip end" : "Mark clip start")
+        )
     }
 
     private var stopButton: some View {

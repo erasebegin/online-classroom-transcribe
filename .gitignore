@@ -3,4 +3,10 @@
 DerivedData/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
-MeetingRecorder.xcodeproj/
+OnlineClassTranscriber.xcodeproj/
+
+# Harness / local config
+.unipi/
+
+# Stray test assets
+shapes/

@@ -7,7 +7,7 @@ struct WhisperOutput: Codable {
 struct WhisperSegment: Codable {
     let text: String
     let offsets: WhisperOffsets?
-    let speaker: String?
+    var speaker: String?
     let speaker_turn_next: Bool?
     let tokens: [WhisperToken]?
 }

@@ -1,6 +1,6 @@
-name: MeetingRecorder
+name: OnlineClassTranscriber
 options:
-  bundleIdPrefix: com.meetingrecorder
+  bundleIdPrefix: com.onlineclasstranscriber
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
@@ -11,16 +11,16 @@ settings:
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: 6WRJK429C6
 targets:
-  MeetingRecorder:
+  OnlineClassTranscriber:
     type: application
     platform: macOS
     sources:
-      - path: MeetingRecorder
+      - path: OnlineClassTranscriber
     info:
-      path: MeetingRecorder/Info.plist
+      path: OnlineClassTranscriber/Info.plist
       properties:
-        CFBundleName: Meeting Recorder
-        CFBundleDisplayName: Meeting Recorder
+        CFBundleName: Online Class Transcriber
+        CFBundleDisplayName: Online Class Transcriber
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
         CFBundleExecutable: $(EXECUTABLE_NAME)
         CFBundlePackageType: APPL
@@ -29,8 +29,8 @@ targets:
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.productivity
-        NSMicrophoneUsageDescription: "Meeting Recorder records your microphone to capture your voice during classes."
+        NSMicrophoneUsageDescription: "Online Class Transcriber records your microphone to capture your voice during classes."
         NSHumanReadableCopyright: ""
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.meetingrecorder.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.onlineclasstranscriber.app

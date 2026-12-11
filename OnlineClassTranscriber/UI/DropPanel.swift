@@ -3,7 +3,10 @@ import AppKit
 /// A floating panel that accepts audio files dragged onto it.
 final class DropPanel: NSPanel, NSDraggingDestination {
     static let supportedExtensions: Set<String> = [
-        "mp3", "m4a", "wav", "aiff", "aif", "flac", "caf", "aac", "m4b"
+        // Audio
+        "mp3", "m4a", "wav", "aiff", "aif", "flac", "caf", "aac", "m4b",
+        // Video (audio track is extracted via ffmpeg)
+        "mp4", "mov", "m4v", "mkv", "webm", "avi", "mpg", "mpeg", "3gp", "ts", "mts", "m2ts"
     ]
 
     var onFileDropped: ((URL) -> Void)?
